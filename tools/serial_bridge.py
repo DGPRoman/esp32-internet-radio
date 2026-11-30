@@ -23,8 +23,9 @@ if not os.path.exists(fifo_path):
     os.mkfifo(fifo_path)
 
 def redact(text):
-    # never write Wi-Fi passwords to the log
-    return re.sub(r"((?:^|> )wifi\s+\S+\s+)\S.*", r"\1***", text)
+    # never write Wi-Fi passwords or the OTA key to the log
+    text = re.sub(r"((?:^|> )wifi\s+\S+\s+)\S.*", r"\1***", text)
+    return re.sub(r"((?:^|> )otakey\s+)\S.*", r"\1***", text)
 
 ser = None
 lock = threading.Lock()

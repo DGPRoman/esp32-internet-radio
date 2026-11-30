@@ -7,6 +7,7 @@
 #include "net.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "ota.h"
 #include "player.h"
 #include "ui.h"
 
@@ -72,11 +73,13 @@ void app_main(void) {
     player_start();
     net_start();
     cmds_start();
+    ota_start();
 
     cur_station = st % station_count;
     if (net_wait_connected(15000)) app_select_station(cur_station);
     else ESP_LOGW(TAG, "no network yet; `wifi <ssid> <pass>` then `play`");
     dirty_since = 0;
+    bool confirmed = false;
 
     for (;;) {
         input_event_t ev;
@@ -106,6 +109,11 @@ void app_main(void) {
                 player_print_stats();
                 break;
             }
+        }
+        // A freshly updated image must survive 30 s on Wi-Fi, or the next reset rolls back.
+        if (!confirmed && esp_timer_get_time() > 30000000 && net_wait_connected(0)) {
+            ota_confirm_if_pending();
+            confirmed = true;
         }
         if (tune_at && esp_timer_get_time() > tune_at) app_select_station(cur_station);
         if (dirty_since && esp_timer_get_time() - dirty_since > 3000000) {
