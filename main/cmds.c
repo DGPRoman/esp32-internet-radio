@@ -12,7 +12,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "net.h"
-#include "ota.h"
 #include "player.h"
 #include "lcd.h"
 #include "ui.h"
@@ -88,10 +87,6 @@ static int c_bat(int argc, char **argv) {
     printf("bat %d mV  %d%%  %s\n", mv, battery_percent(mv), battery_on_usb(mv) ? "usb" : "battery");
     return 0;
 }
-static int c_otakey(int argc, char **argv) {
-    ota_set_key(argc > 1 ? argv[1] : NULL);
-    return 0;
-}
 static int c_reboot(int argc, char **argv) { esp_restart(); return 0; }
 
 void cmds_start(void) {
@@ -114,7 +109,6 @@ void cmds_start(void) {
         {.command = "tasks", .help = "FreeRTOS task list", .func = c_tasks},
         {.command = "lcd", .help = "lcd <swap> <mx> <my> <gx> <gy> | lcd <backlight%>", .func = c_lcd},
         {.command = "bat", .help = "battery voltage and percent", .func = c_bat},
-        {.command = "otakey", .help = "otakey [key]: set the OTA upload key; no argument disables OTA", .func = c_otakey},
         {.command = "reboot", .help = "restart", .func = c_reboot},
     };
     for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++) ESP_ERROR_CHECK(esp_console_cmd_register(&cmds[i]));

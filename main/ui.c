@@ -13,7 +13,6 @@
 #include "freertos/task.h"
 #include "lcd.h"
 #include "net.h"
-#include "ota.h"
 #include "player.h"
 
 #define BG RGB(0, 0, 0)
@@ -143,22 +142,8 @@ static void ui_task(void *arg) {
             last_idx = idx;
             last_chg = ~player_change_count();   // force title redraw
         }
-        static int last_ota = -1;
-        int op = ota_progress();
-        if (op != last_ota) {
-            if (op >= 0) {
-                char t[48];
-                snprintf(t, sizeof t, "Оновлення прошивки %d%%", op);
-                lcd_text(0, 50, LCD_W, &font_text, t, C_ACCENT, BG, ALIGN_LEFT);
-                lcd_fill(0, 50 + font_text.height, LCD_W, 2 * font_text.height, BG);
-                lcd_fill(0, 50 + font_text.height + 6, LCD_W * op / 100, 8, C_ACCENT);
-                strcpy(last_name, "\x01");   // force title redraw afterwards
-                last_chg = ~player_change_count();
-            }
-            last_ota = op;
-        }
         uint32_t chg = player_change_count();
-        if (op < 0 && (f || chg != last_chg)) {
+        if (f || chg != last_chg) {
             const char *t = player_title();
             const char *nm = player_stream_name();
             if (!t[0]) t = nm[0] ? nm : "";
