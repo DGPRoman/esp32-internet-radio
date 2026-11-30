@@ -12,6 +12,7 @@
 #include "freertos/task.h"
 #include "net.h"
 #include "player.h"
+#include "stations.h"
 #include "lcd.h"
 #include "ui.h"
 
@@ -48,8 +49,11 @@ static int c_vol(int argc, char **argv) {
     return 0;
 }
 static int c_list(int argc, char **argv) {
-    for (int i = 0; i < station_count; i++)
-        printf("%c%d %s  %s\n", i == app_station() ? '*' : ' ', i, stations[i].name, stations[i].url);
+    char name[STATION_NAME_LEN], url[STATION_URL_LEN];
+    for (int i = 0; i < stations_count(); i++) {
+        station_get(i, name, sizeof name, url, sizeof url);
+        printf("%c%d %s  %s\n", i == app_station() ? '*' : ' ', i, name, url);
+    }
     return 0;
 }
 static int c_stat(int argc, char **argv) {

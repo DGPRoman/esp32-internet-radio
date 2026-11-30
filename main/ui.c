@@ -13,6 +13,7 @@
 #include "lcd.h"
 #include "net.h"
 #include "player.h"
+#include "stations.h"
 
 #define BG RGB(0, 0, 0)
 #define C_DIM RGB(130, 130, 140)
@@ -33,11 +34,11 @@ static int rssi_bars(int rssi) {
 static void draw_top(int idx, player_state_t ps, int bars) {
     char left[32];
     static const char *names[] = {"стоп", "з'єднання…", "буферизація…", "грає"};
-    const char *state = net_mode() == NET_SETUP ? "налашт. Wi-Fi"
+    const char *state = net_mode() == NET_SETUP ? "налаштування"
                       : app_paused() ? "пауза"
                       : net_mode() == NET_CONNECTING && ps != PLAYER_PLAYING ? "пошук Wi-Fi…"
                       : names[ps];
-    snprintf(left, sizeof left, "%d/%d  %s", idx + 1, station_count, state);
+    snprintf(left, sizeof left, "%d/%d  %s", idx + 1, stations_count(), state);
     lcd_text(0, 0, 208, &font_small, left, ps == PLAYER_PLAYING ? C_DIM : C_ACCENT, BG, ALIGN_LEFT);
     lcd_fill(208, 0, 32, font_small.height, BG);
     for (int i = 0; i < 4; i++) {
@@ -83,6 +84,14 @@ static void draw_title(const char *t) {
 // Setup AP instructions in the title + format area.
 static void draw_setup(void) {
     char l[64];
+    if (net_setup_ip()[0]) {   // on the home network: phone on the same Wi-Fi
+        lcd_text(0, 50, LCD_W, &font_text, "З телефона в цій мережі:", C_TEXT, BG, ALIGN_LEFT);
+        snprintf(l, sizeof l, "%s", net_setup_ip());
+        lcd_text(0, 50 + font_text.height, LCD_W, &font_text, l, C_ACCENT, BG, ALIGN_LEFT);
+        lcd_text(0, 50 + 2 * font_text.height, LCD_W, &font_text, "Натисніть: готово", C_DIM, BG, ALIGN_LEFT);
+        lcd_text(0, 118, LCD_W, &font_small, "станції та Wi-Fi, гра на паузі", C_DIM, BG, ALIGN_LEFT);
+        return;
+    }
     snprintf(l, sizeof l, "Wi-Fi: %s", net_setup_ssid());
     lcd_text(0, 50, LCD_W, &font_text, l, C_TEXT, BG, ALIGN_LEFT);
     snprintf(l, sizeof l, "Пароль: %s", net_setup_pass());
@@ -104,12 +113,19 @@ static void ui_task(void *arg) {
     uint32_t last_chg = 0;
     char last_name[192] = "";
     int tick = 0, bars = 0;
+    char name[STATION_NAME_LEN] = "";
+    uint32_t last_ver = ~0u;
     for (;;) {
         bool f = force;
         force = false;
         if (f) lcd_fill(0, 0, LCD_W, LCD_H, BG);
         int idx = app_station();
         player_state_t ps = player_state();
+        if (stations_version() != last_ver) {   // list edited: redraw name and count
+            last_ver = stations_version();
+            last_idx = -1;
+        }
+        if (idx != last_idx) station_get(idx, name, sizeof name, NULL, 0);
         if (tick++ % 40 == 0) bars = rssi_bars(net_rssi());
         static net_mode_t last_mode = -1;
         static char last_status[64];
@@ -128,7 +144,7 @@ static void ui_task(void *arg) {
         if (wm == NET_SETUP) {
             if (f) draw_setup();
             if (f || idx != last_idx) {
-                lcd_text(0, 19, LCD_W, &font_big, stations[idx].name, C_ACCENT, BG, ALIGN_LEFT);
+                lcd_text(0, 19, LCD_W, &font_big, name, C_ACCENT, BG, ALIGN_LEFT);
                 last_idx = idx;
             }
             vTaskDelay(pdMS_TO_TICKS(50));
@@ -137,7 +153,7 @@ static void ui_task(void *arg) {
         // Station: the configured name; the stream's own icy-name is shown under it
         // only while no track title is known.
         if (f || idx != last_idx) {
-            lcd_text(0, 19, LCD_W, &font_big, stations[idx].name, C_ACCENT, BG, ALIGN_LEFT);
+            lcd_text(0, 19, LCD_W, &font_big, name, C_ACCENT, BG, ALIGN_LEFT);
             last_idx = idx;
             last_chg = ~player_change_count();   // force title redraw
         }

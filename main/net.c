@@ -2,6 +2,8 @@
 // A task scans, joins the strongest remembered network in range, and when none
 // works opens a WPA2 setup access point with a web form (portal.c). While the
 // setup AP is idle it keeps looking for remembered networks in the background.
+// Setup opened by hand while connected runs the same pages on the home network
+// instead (no AP), so a phone on that Wi-Fi opens the radio's address.
 #include "net.h"
 #include <stdio.h>
 #include <string.h>
@@ -37,11 +39,14 @@ static char ap_ssid[] = "Radio-Setup";
 static char ap_pass[9];
 static char status[64];
 static bool ap_on;
+static bool portal_on;
+static char sta_ip[16];
 
 net_mode_t net_mode(void) { return mode; }
 const char *net_setup_ssid(void) { return ap_ssid; }
 const char *net_setup_pass(void) { return ap_pass; }
 const char *net_status_text(void) { return status; }
+const char *net_setup_ip(void) { return ap_on ? "" : sta_ip; }
 
 static void set_status(const char *fmt, const char *arg) {
     xSemaphoreTake(lock, portMAX_DELAY);
@@ -144,10 +149,12 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
         if (xEventGroupGetBits(eg) & CONNECTED) ESP_LOGW(TAG, "disconnected reason=%d", d->reason);
         else ESP_LOGI(TAG, "connect failed reason=%d", d->reason);
         xEventGroupClearBits(eg, CONNECTED);
+        sta_ip[0] = 0;
         xEventGroupSetBits(eg, FAILED);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = data;
         ESP_LOGI(TAG, "got ip " IPSTR, IP2STR(&e->ip_info.ip));
+        snprintf(sta_ip, sizeof sta_ip, IPSTR, IP2STR(&e->ip_info.ip));
         xEventGroupSetBits(eg, CONNECTED);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STACONNECTED) {
         ESP_LOGI(TAG, "phone joined the setup AP");
@@ -243,15 +250,25 @@ static void ap_start(void) {
     ac.ap.channel = 1;
     esp_wifi_set_mode(WIFI_MODE_APSTA);
     esp_wifi_set_config(WIFI_IF_AP, &ac);
-    portal_start();
     ap_on = true;
+    portal_start(true);
+    portal_on = true;
     mode = NET_SETUP;
     ESP_LOGI(TAG, "setup AP '%s' up, open http://192.168.4.1/", ap_ssid);
 }
 
-static void ap_stop(void) {
+// Pages on the home network, no AP.
+static void lan_setup_start(void) {
+    portal_start(false);
+    portal_on = true;
+    mode = NET_SETUP;
+    set_status("%s", "");
+    ESP_LOGI(TAG, "setup on the home network: http://%s/", sta_ip);
+}
+
+static void setup_stop(void) {
+    if (portal_on) { portal_stop(); portal_on = false; }
     if (!ap_on) return;
-    portal_stop();
     esp_wifi_set_mode(WIFI_MODE_STA);
     ap_on = false;
     ESP_LOGI(TAG, "setup AP closed");
@@ -274,20 +291,25 @@ static void net_task(void *arg) {
             p = pending;
             xSemaphoreGive(lock);
             if (mode != NET_SETUP) mode = NET_CONNECTING;
-            if (try_join(&p)) { ap_stop(); mode = NET_CONNECTED; rounds = 0; }
+            if (try_join(&p)) { setup_stop(); mode = NET_CONNECTED; rounds = 0; }
             else if (mode != NET_SETUP) rounds = 0;   // fall back to the saved list
+            else if (!ap_on) ap_start();               // home-network setup lost its network
             continue;
         }
-        if ((req & REQ_SETUP) && !ap_on) {
+        if ((req & REQ_SETUP) && mode == NET_CONNECTED) {
+            lan_setup_start();
+            continue;
+        }
+        if ((req & REQ_SETUP) && mode != NET_SETUP) {
             esp_wifi_disconnect();
             xEventGroupClearBits(eg, CONNECTED);
             set_status("%s", "");
             ap_start();
             continue;
         }
-        if ((req & REQ_CLOSE) && ap_on) {
-            ap_stop();
-            mode = NET_CONNECTING;
+        if ((req & REQ_CLOSE) && mode == NET_SETUP) {
+            setup_stop();
+            mode = (xEventGroupGetBits(eg) & CONNECTED) ? NET_CONNECTED : NET_CONNECTING;
             rounds = 0;
             continue;
         }
@@ -299,11 +321,20 @@ static void net_task(void *arg) {
             continue;
         }
 
+        if (mode == NET_SETUP && !ap_on) {
+            // Home-network setup: if that network drops, fall back to the AP.
+            EventBits_t b = xEventGroupWaitBits(eg, FAILED | REQ_NEW | REQ_CLOSE, pdFALSE, pdFALSE, portMAX_DELAY);
+            if ((b & FAILED) && !(b & (REQ_NEW | REQ_CLOSE))) {
+                ESP_LOGW(TAG, "home network lost during setup, opening the setup AP");
+                ap_start();
+            }
+            continue;
+        }
         if (mode == NET_SETUP) {
             // While nobody uses the form, keep checking for remembered networks.
             EventBits_t b = xEventGroupWaitBits(eg, REQ_NEW | REQ_CLOSE, pdFALSE, pdFALSE, pdMS_TO_TICKS(60000));
             if (!(b & (REQ_NEW | REQ_CLOSE)) && n_saved && !ap_clients() && join_known()) {
-                ap_stop();
+                setup_stop();
                 mode = NET_CONNECTED;
             }
             continue;

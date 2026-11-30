@@ -1,9 +1,11 @@
-// Setup portal, only while the setup AP is up: a DNS server that answers every
-// name with 192.168.4.1 (so phones pop up their "sign in to network" page) and a
-// small web form to pick a network, type its password, or forget saved ones.
+// Setup pages, only while setup is open: Wi-Fi (pick a network, type its
+// password, forget saved ones) and stations (add, delete, reorder). On the
+// setup AP a DNS server also answers every name with 192.168.4.1, so phones pop
+// up their "sign in to network" page; on the home network there is no DNS.
 #include "portal.h"
 #include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -11,12 +13,14 @@
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 #include "net.h"
+#include "stations.h"
 
 static const char *TAG = "portal";
 static httpd_handle_t server;
 static TaskHandle_t dns_task_h;
 static volatile bool dns_run;
 static int dns_sock = -1;
+static bool captive;
 
 // ---- DNS: reply to any A query with our address -------------------------------
 
@@ -48,15 +52,17 @@ static void dns_task(void *arg) {
 // ---- helpers --------------------------------------------------------------------
 
 static void send_escaped(httpd_req_t *r, const char *s) {
-    char out[200];
+    char out[128];
     size_t o = 0;
-    for (; *s && o < sizeof out - 7; s++) {
-        const char *e = *s == '<' ? "&lt;" : *s == '>' ? "&gt;" : *s == '&' ? "&amp;" : *s == '"' ? "&quot;" : NULL;
+    for (; *s; s++) {
+        const char *e = *s == '<' ? "&lt;" : *s == '>' ? "&gt;" : *s == '&' ? "&amp;" : *s == '"' ? "&quot;"
+                      : *s == '\'' ? "&#39;" : NULL;
         if (e) { strcpy(out + o, e); o += strlen(e); }
         else out[o++] = *s;
+        if (o > sizeof out - 8) { out[o] = 0; httpd_resp_sendstr_chunk(r, out); o = 0; }
     }
     out[o] = 0;
-    httpd_resp_sendstr_chunk(r, out);
+    if (o) httpd_resp_sendstr_chunk(r, out);
 }
 
 static void url_decode(char *s) {
@@ -94,7 +100,7 @@ static int read_body(httpd_req_t *r, char *buf, size_t len) {
 
 static const char HEAD[] =
     "<!doctype html><html lang=uk><head><meta charset=utf-8>"
-    "<meta name=viewport content='width=device-width,initial-scale=1'><title>Радіо: Wi-Fi</title><style>"
+    "<meta name=viewport content='width=device-width,initial-scale=1'><title>Радіо: налаштування</title><style>"
     "body{font-family:system-ui,sans-serif;max-width:28em;margin:0 auto;padding:1em;background:#111;color:#eee}"
     "h1{font-size:1.3em;color:#ffb000}h2{font-size:1em;color:#aaa;margin-top:1.5em}"
     "label{display:block;padding:.5em;border-bottom:1px solid #333}small{color:#888;float:right}"
@@ -103,9 +109,32 @@ static const char HEAD[] =
     "button{padding:.6em 1.2em;font-size:1em;border:0;border-radius:4px;background:#ffb000;color:#111;margin-top:.5em}"
     "button.l{background:#333;color:#eee;padding:.3em .8em;margin:0}a{color:#6af}.st{color:#f66}"
     "form.f{display:flex;justify-content:space-between;align-items:center;padding:.4em 0;border-bottom:1px solid #333}"
+    "nav{display:flex;gap:.5em;margin-bottom:.5em}nav a{flex:1;text-align:center;padding:.5em;border-radius:4px;"
+    "background:#222;color:#eee;text-decoration:none}nav a.on{background:#ffb000;color:#111}"
+    "ol{padding:0;list-style:none;counter-reset:n}ol li{display:flex;align-items:center;gap:.5em;padding:.4em 0;"
+    "border-bottom:1px solid #333;counter-increment:n}ol li:before{content:counter(n);color:#888;min-width:1.5em}"
+    "ol li div{flex:1;min-width:0}ol li small{display:block;float:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
+    "ol li form{display:flex;gap:.3em;flex-shrink:0}input[type=url]{width:100%;box-sizing:border-box;padding:.6em;"
+    "margin:.3em 0;background:#222;color:#eee;border:1px solid #444;border-radius:4px;font-size:1em}.hint{color:#888;font-size:.9em}"
     "</style></head><body>";
 
-static esp_err_t page_root(httpd_req_t *r) {
+static void send_nav(httpd_req_t *r, bool stations_tab) {
+    httpd_resp_sendstr_chunk(r, stations_tab ? "<nav><a class=on href=/s>Станції</a><a href=/w>Wi-Fi</a></nav>"
+                                             : "<nav><a href=/s>Станції</a><a class=on href=/w>Wi-Fi</a></nav>");
+}
+
+static void send_close(httpd_req_t *r) {
+    httpd_resp_sendstr_chunk(r, "<form method=post action=/close><p><button>Готово: закрити налаштування</button></p>"
+                                "<p class=hint>Або натисніть енкодер на радіо.</p></form>");
+}
+
+static esp_err_t see_other(httpd_req_t *r, const char *where) {
+    httpd_resp_set_status(r, "303 See Other");
+    httpd_resp_set_hdr(r, "Location", where);
+    return httpd_resp_send(r, NULL, 0);
+}
+
+static esp_err_t page_wifi(httpd_req_t *r) {
     static net_scan_t found[NET_MAX_SCAN];
     int n = net_scan(found, NET_MAX_SCAN);
     char saved[NET_MAX_SAVED][33];
@@ -114,7 +143,8 @@ static esp_err_t page_root(httpd_req_t *r) {
     httpd_resp_set_type(r, "text/html; charset=utf-8");
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
     httpd_resp_sendstr_chunk(r, HEAD);
-    httpd_resp_sendstr_chunk(r, "<h1>Радіо: підключення до Wi-Fi</h1>");
+    send_nav(r, false);
+    httpd_resp_sendstr_chunk(r, "<h1>Підключення до Wi-Fi</h1>");
     const char *st = net_status_text();
     if (!strncmp(st, "не вдалося", strlen("не вдалося"))) {
         httpd_resp_sendstr_chunk(r, "<p class=st>");
@@ -122,7 +152,7 @@ static esp_err_t page_root(httpd_req_t *r) {
         httpd_resp_sendstr_chunk(r, ". Перевірте пароль.</p>");
     }
     httpd_resp_sendstr_chunk(r, "<form method=post action=/connect><h2>Мережі поруч "
-                                "<a href=/>оновити</a></h2>");
+                                "<a href=/w>оновити</a></h2>");
     for (int i = 0; i < n; i++) {
         char rs[64];
         httpd_resp_sendstr_chunk(r, "<label><input type=radio name=ssid value=\"");
@@ -149,9 +179,8 @@ static esp_err_t page_root(httpd_req_t *r) {
             send_escaped(r, saved[i]);
             httpd_resp_sendstr_chunk(r, "\"><button class=l>забути</button></form>");
         }
-        httpd_resp_sendstr_chunk(r, "<form method=post action=/close><p><button class=l>"
-                                    "Закрити налаштування й шукати збережені</button></p></form>");
     }
+    send_close(r);
     httpd_resp_sendstr_chunk(r, "</body></html>");
     return httpd_resp_sendstr_chunk(r, NULL);
 }
@@ -171,51 +200,125 @@ static esp_err_t post_connect(httpd_req_t *r) {
     form_field(body, "other", other, sizeof other);
     form_field(body, "pass", pass, sizeof pass);
     if (!ssid[0]) strlcpy(ssid, other, sizeof ssid);
-    if (!ssid[0]) { httpd_resp_set_status(r, "303 See Other"); httpd_resp_set_hdr(r, "Location", "/"); return httpd_resp_send(r, NULL, 0); }
+    if (!ssid[0]) return see_other(r, "/w");
     ESP_LOGI(TAG, "connect requested: '%s'", ssid);
     net_connect_new(ssid, pass);
     return simple_page(r, "<h1>Підключаюсь…</h1><p>Дивіться на екран радіо. Якщо вийде, "
                           "ця мережа налаштування зникне, а мережу буде збережено.</p>"
-                          "<p>Якщо ні, налаштування залишиться: відкрийте <a href=/>192.168.4.1</a> ще раз.</p>");
+                          "<p>Якщо ні, налаштування залишиться: відкрийте <a href=/w>192.168.4.1</a> ще раз.</p>");
 }
 
 static esp_err_t post_forget(httpd_req_t *r) {
     char body[120], ssid[33];
     if (read_body(r, body, sizeof body) >= 0 && form_field(body, "ssid", ssid, sizeof ssid)) net_forget(ssid);
-    httpd_resp_set_status(r, "303 See Other");
-    httpd_resp_set_hdr(r, "Location", "/");
-    return httpd_resp_send(r, NULL, 0);
+    return see_other(r, "/w");
 }
+
+// ---- stations ---------------------------------------------------------------------
+
+static esp_err_t page_stations(httpd_req_t *r) {
+    char name[STATION_NAME_LEN], url[STATION_URL_LEN], q[8], line[96];
+    int n = stations_count();
+    httpd_resp_set_type(r, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    httpd_resp_sendstr_chunk(r, HEAD);
+    send_nav(r, true);
+    snprintf(line, sizeof line, "<h1>Станції <small>%d з %d</small></h1>", n, STATION_MAX);
+    httpd_resp_sendstr_chunk(r, line);
+    if (httpd_req_get_url_query_str(r, q, sizeof q) == ESP_OK && !strcmp(q, "e=1"))
+        httpd_resp_sendstr_chunk(r, "<p class=st>Не вдалося додати: потрібні назва й адреса, що починається "
+                                    "з http:// або https://, без пробілів.</p>");
+    httpd_resp_sendstr_chunk(r, "<ol>");
+    for (int i = 0; i < n; i++) {
+        if (!station_get(i, name, sizeof name, url, sizeof url)) continue;
+        httpd_resp_sendstr_chunk(r, "<li><div>");
+        send_escaped(r, name);
+        httpd_resp_sendstr_chunk(r, "<small>");
+        send_escaped(r, url);
+        snprintf(line, sizeof line, "</small></div><form method=post action=/s/edit><input type=hidden name=i value=%d>", i);
+        httpd_resp_sendstr_chunk(r, line);
+        if (i > 0) httpd_resp_sendstr_chunk(r, "<button class=l name=a value=up>↑</button>");
+        if (i < n - 1) httpd_resp_sendstr_chunk(r, "<button class=l name=a value=down>↓</button>");
+        if (n > 1) {
+            httpd_resp_sendstr_chunk(r, "<button class=l name=a value=del onclick=\"return confirm('Видалити «");
+            send_escaped(r, name);
+            httpd_resp_sendstr_chunk(r, "»?')\">✕</button>");
+        }
+        httpd_resp_sendstr_chunk(r, "</form></li>");
+    }
+    httpd_resp_sendstr_chunk(r, "</ol>");
+    if (n < STATION_MAX)
+        httpd_resp_sendstr_chunk(r,
+            "<h2>Додати станцію</h2><form method=post action=/s/add>"
+            "<input type=text name=n placeholder='Назва' maxlength=40 required>"
+            "<input type=url name=u placeholder='http://…' maxlength=200 required>"
+            "<button>Додати</button></form>"
+            "<p class=hint>Працюють потоки MP3 та AAC за адресою http://. Адреси https:// і ті, що "
+            "перенаправляють на https, можуть не грати: на шифрування бракує пам'яті.</p>");
+    send_close(r);
+    httpd_resp_sendstr_chunk(r, "</body></html>");
+    return httpd_resp_sendstr_chunk(r, NULL);
+}
+
+// Cut a UTF-8 string to fit len bytes without splitting a character.
+static void utf8_fit(char *s, size_t len) {
+    size_t n = strlen(s);
+    if (n < len) return;
+    n = len - 1;
+    while (n && ((unsigned char)s[n] & 0xC0) == 0x80) n--;
+    s[n] = 0;
+}
+
+static void trim(char *s) {
+    char *p = s;
+    while (*p == ' ') p++;
+    memmove(s, p, strlen(p) + 1);
+    for (size_t n = strlen(s); n && s[n - 1] == ' '; n--) s[n - 1] = 0;
+}
+
+static char body[1024];   // handlers run one at a time in the server task
+
+static esp_err_t post_station_add(httpd_req_t *r) {
+    char name[3 * STATION_NAME_LEN], url[3 * STATION_URL_LEN];
+    if (read_body(r, body, sizeof body) < 0) return see_other(r, "/s?e=1");
+    form_field(body, "n", name, sizeof name);
+    form_field(body, "u", url, sizeof url);
+    for (char *p = name; *p; p++) if (*p == '\t' || *p == '\r' || *p == '\n') *p = ' ';
+    trim(name);
+    trim(url);
+    utf8_fit(name, STATION_NAME_LEN);
+    return see_other(r, station_add(name, url) ? "/s" : "/s?e=1");
+}
+
+static esp_err_t post_station_edit(httpd_req_t *r) {
+    char a[8], i[8];
+    if (read_body(r, body, sizeof body) >= 0 && form_field(body, "a", a, sizeof a) && form_field(body, "i", i, sizeof i)) {
+        int idx = atoi(i);
+        if (!strcmp(a, "up")) station_move(idx, -1);
+        else if (!strcmp(a, "down")) station_move(idx, +1);
+        else if (!strcmp(a, "del")) station_delete(idx);
+    }
+    return see_other(r, "/s");
+}
+
+// Setup on the AP is usually about Wi-Fi; on the home network about stations.
+static esp_err_t page_root(httpd_req_t *r) { return captive ? page_wifi(r) : page_stations(r); }
 
 static esp_err_t post_close(httpd_req_t *r) {
     net_setup_close();
-    return simple_page(r, "<h1>Готово</h1><p>Радіо шукає збережені мережі.</p>");
+    return simple_page(r, "<h1>Готово</h1><p>Налаштування закрито, радіо знову грає. "
+                          "Щоб відкрити їх ще раз, затисніть енкодер.</p>");
 }
 
 // Anything else (OS captive-portal probes, typed URLs) goes to the form.
 static esp_err_t redirect_404(httpd_req_t *r, httpd_err_code_t err) {
     httpd_resp_set_status(r, "302 Found");
-    httpd_resp_set_hdr(r, "Location", "http://192.168.4.1/");
+    httpd_resp_set_hdr(r, "Location", captive ? "http://192.168.4.1/" : "/");
     return httpd_resp_send(r, NULL, 0);
 }
 
-void portal_start(void) {
-    if (server) return;
-    httpd_config_t c = HTTPD_DEFAULT_CONFIG();
-    c.core_id = 0;
-    c.stack_size = 6144;
-    c.max_open_sockets = 4;
-    c.lru_purge_enable = true;
-    if (httpd_start(&server, &c) != ESP_OK) { ESP_LOGE(TAG, "httpd failed"); server = NULL; return; }
-    const httpd_uri_t uris[] = {
-        {.uri = "/", .method = HTTP_GET, .handler = page_root},
-        {.uri = "/connect", .method = HTTP_POST, .handler = post_connect},
-        {.uri = "/forget", .method = HTTP_POST, .handler = post_forget},
-        {.uri = "/close", .method = HTTP_POST, .handler = post_close},
-    };
-    for (size_t i = 0; i < sizeof uris / sizeof uris[0]; i++) httpd_register_uri_handler(server, &uris[i]);
-    httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, redirect_404);
-
+static void dns_start(void) {
+    if (dns_task_h) return;
     dns_sock = socket(AF_INET, SOCK_DGRAM, 0);
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(53), .sin_addr.s_addr = htonl(INADDR_ANY)};
     struct timeval tv = {.tv_sec = 1};
@@ -225,8 +328,34 @@ void portal_start(void) {
         xTaskCreatePinnedToCore(dns_task, "dns", 3072, NULL, 3, &dns_task_h, 0);
     } else {
         ESP_LOGE(TAG, "dns bind failed");
+        if (dns_sock >= 0) { close(dns_sock); dns_sock = -1; }
     }
-    ESP_LOGI(TAG, "portal up");
+}
+
+void portal_start(bool on_ap) {
+    captive = on_ap;
+    if (on_ap) dns_start();
+    if (server) return;
+    httpd_config_t c = HTTPD_DEFAULT_CONFIG();
+    c.core_id = 0;
+    c.stack_size = 6144;
+    c.max_uri_handlers = 10;
+    c.max_open_sockets = 4;
+    c.lru_purge_enable = true;
+    if (httpd_start(&server, &c) != ESP_OK) { ESP_LOGE(TAG, "httpd failed"); server = NULL; return; }
+    const httpd_uri_t uris[] = {
+        {.uri = "/", .method = HTTP_GET, .handler = page_root},
+        {.uri = "/w", .method = HTTP_GET, .handler = page_wifi},
+        {.uri = "/s", .method = HTTP_GET, .handler = page_stations},
+        {.uri = "/s/add", .method = HTTP_POST, .handler = post_station_add},
+        {.uri = "/s/edit", .method = HTTP_POST, .handler = post_station_edit},
+        {.uri = "/connect", .method = HTTP_POST, .handler = post_connect},
+        {.uri = "/forget", .method = HTTP_POST, .handler = post_forget},
+        {.uri = "/close", .method = HTTP_POST, .handler = post_close},
+    };
+    for (size_t i = 0; i < sizeof uris / sizeof uris[0]; i++) httpd_register_uri_handler(server, &uris[i]);
+    httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, redirect_404);
+    ESP_LOGI(TAG, "portal up (%s)", on_ap ? "setup AP" : "home network");
 }
 
 void portal_stop(void) {

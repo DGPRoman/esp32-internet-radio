@@ -25,8 +25,11 @@ void net_forget(const char *ssid);
 // Try a network now (from the console or the setup page). Saved only if it connects.
 void net_connect_new(const char *ssid, const char *pass);
 
-// Setup access point (phone joins it, any page opens the form at 192.168.4.1).
+// Setup pages (Wi-Fi and stations). Opened while connected they run on the home
+// network at net_setup_ip(); otherwise on the setup access point (phone joins
+// it, any page opens the form at 192.168.4.1).
 void net_setup_open(void);
+const char *net_setup_ip(void);           // "" while setup runs on the AP
 void net_setup_close(void);              // back to trying saved networks
 const char *net_setup_ssid(void);
 const char *net_setup_pass(void);

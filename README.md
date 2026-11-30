@@ -33,12 +33,29 @@ pinned and nothing is installed on the host.
 ## Controls
 
 Encoder: turn = browse stations (tunes 0.7 s after the knob stops), click =
-pause / play, long press = open / close Wi-Fi setup. Left/right buttons (GPIO0/35) =
+pause / play, long press = open / close setup (stations and Wi-Fi; a click
+also closes it). Left/right buttons (GPIO0/35) =
 previous/next station. Volume is the amplifier's physical knob; the digital
 volume stays at 100%.
 
 Screen (landscape, rotated 180°): station number and state with Wi-Fi bars,
 station name, track title wrapped to 3 lines, stream format.
+
+## Setup from a phone
+
+A long press opens the setup pages; playback stops while they are open (the
+web server needs the stream's memory) and resumes when setup closes.
+
+- **Connected to Wi-Fi:** the pages run on the home network; the screen shows
+  the radio's address (e.g. `192.168.1.57`) to open from a phone on the same
+  network. The **Stations** tab lists the stations with ↑ ↓ ✕ and a form to add
+  one (name + `http://` stream URL, up to 40 stations). The **Wi-Fi** tab is
+  the same form as below.
+- **Not connected:** the setup access point described below.
+
+Stations live in their own small NVS partition (`stations`, 64 KB) and are read
+one at a time, so the list costs no RAM while playing. The first boot seeds 6
+default stations.
 
 ## Wi-Fi
 
@@ -46,7 +63,8 @@ The radio remembers up to 5 networks (most recently used first) and joins the
 strongest one in range. A network is saved only after it connects. When none of
 them works for ~30-60 s, or on a long press, it opens the setup access point
 `Radio-Setup`; the screen shows its password (new 8 digits each time) and
-`192.168.4.1`. Phones open the form as a sign-in page: networks in range, a
+`192.168.4.1`. Phones open the form as a sign-in page (the Stations tab is
+there too): networks in range, a
 field for a hidden one, the password, and the saved list with "forget". While no
 phone is connected the radio keeps looking for saved networks and closes the
 setup by itself. The web server and DNS run only while setup is open, so they
@@ -54,8 +72,8 @@ cost no memory while streaming.
 
 ## Console
 
-Over the UART (through the bridge): `wifi [list|scan|setup|close|forget <ssid>|<ssid> <pass>]`, `play [n|url]`, `stop`,
-`vol [0-100]` (testing only), `list`, `stat [period]`, `tone [hz] [ms]`, `i2spins <bck> <ws> <dout>`,
+Over the UART (through the bridge): `wifi [list|scan|setup|close|forget <ssid>|<ssid> <pass>]`, `play [n|url]`, `stop`, `list`,
+`vol [0-100]` (testing only), `stat [period]`, `tone [hz] [ms]`, `i2spins <bck> <ws> <dout>`,
 `lcd <swap> <mx> <my> <gx> <gy>`, `log <tag> <level>`, `tasks`, `reboot`. While playing, a `STAT` line every 10 s shows
 buffer fill, input kbps, decoder CPU, underruns, decode errors and heap.
 
