@@ -110,6 +110,6 @@ void encoder_start(void) {
         if (btn_pins[i] < 34) gpio_set_pull_mode(btn_pins[i], GPIO_PULLUP_ONLY);
     }
     q = xQueueCreate(16, sizeof(input_event_t));
-    xTaskCreatePinnedToCore(encoder_task, "enc", 3072, NULL, 6, NULL, 0);
+    xTaskCreatePinnedToCore(encoder_task, "enc", 2048, NULL, 6, NULL, 0);
     ESP_LOGI(TAG, "PCNT encoder on A=%d B=%d btn=%d", PIN_ENC_A, PIN_ENC_B, PIN_ENC_BTN);
 }

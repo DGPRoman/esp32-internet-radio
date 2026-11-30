@@ -2,6 +2,7 @@
 #include "app.h"
 #include "audio_out.h"
 #include "encoder.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "net.h"
@@ -11,6 +12,12 @@
 #include "ui.h"
 
 static const char *TAG = "app";
+
+// Out-of-memory is the usual failure on this board: say how much was asked for.
+static void alloc_failed(size_t size, uint32_t caps, const char *fn) {
+    ESP_EARLY_LOGW(TAG, "alloc %u failed (caps 0x%lx) in %s, largest free %u", (unsigned)size, (unsigned long)caps,
+                   fn, (unsigned)heap_caps_get_largest_free_block(caps));
+}
 
 // Carried over from the old firmware station list (Skovoroda and New Age Music
 // were dead on 2026-11-30 and dropped).
@@ -54,6 +61,7 @@ static void save_settings(void) {
 }
 
 void app_main(void) {
+    heap_caps_register_failed_alloc_callback(alloc_failed);
     esp_err_t e = nvs_flash_init();
     if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         nvs_flash_erase();

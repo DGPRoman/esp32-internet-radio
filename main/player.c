@@ -23,7 +23,7 @@
 
 static const char *TAG = "player";
 
-#define SB_SIZE (48 * 1024)
+#define SB_SIZE (40 * 1024)   // ~1 s at 320 kbps, 2.5 s at 128; smaller leaves AAC too little heap
 #define START_WATERMARK (SB_SIZE / 2)
 #define IN_CHUNK 2048
 
@@ -327,6 +327,8 @@ static void decode_task(void *arg) {
                 if (!st.sample_rate) {
                     esp_audio_simple_dec_info_t info;
                     esp_audio_simple_dec_get_info(dec, &info);
+                    // MP3 reports kbps, AAC bits per second
+                    if (info.bitrate > 2000) info.bitrate = (info.bitrate + 500) / 1000;
                     st.sample_rate = info.sample_rate; st.channels = info.channel; st.bitrate = info.bitrate;
                     changes++;
                     ESP_LOGI(TAG, "format %lu Hz, %u ch, %u bit, %lu kbps", (unsigned long)info.sample_rate,
@@ -370,11 +372,15 @@ static void stats_task(void *arg) {
 void player_start(void) {
     esp_audio_dec_register_default();
     esp_audio_simple_dec_register_default();
-    sb = xStreamBufferCreate(SB_SIZE, 1);
+    // Static (in .bss) rather than on the heap: a 40 KB heap block splits the
+    // biggest free region, and the AAC decoder needs ~35 KB in one piece.
+    static uint8_t sb_mem[SB_SIZE + 1];
+    static StaticStreamBuffer_t sb_ctl;
+    sb = xStreamBufferCreateStatic(SB_SIZE, 1, sb_mem, &sb_ctl);
     req_mtx = xSemaphoreCreateMutex();
     drained = xSemaphoreCreateBinary();
     st.last_t = esp_timer_get_time();
-    xTaskCreatePinnedToCore(decode_task, "decode", 8192, NULL, 10, NULL, 1);
+    xTaskCreatePinnedToCore(decode_task, "decode", 6144, NULL, 10, NULL, 1);
     xTaskCreatePinnedToCore(http_task, "http", 6144, NULL, 8, &http_task_h, 0);
     xTaskCreatePinnedToCore(stats_task, "stats", 3072, NULL, 2, NULL, 0);
 }
