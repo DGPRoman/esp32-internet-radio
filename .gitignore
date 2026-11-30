@@ -1,0 +1,7 @@
+build/
+logs/
+.old-firmware/
+sdkconfig.old
+managed_components/
+tools/gpio-probe/sdkconfig
+tools/gpio-probe/dependencies.lock

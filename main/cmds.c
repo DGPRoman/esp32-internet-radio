@@ -1,0 +1,110 @@
+// UART console for live debugging (also driven by the host-side serial bridge).
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "app.h"
+#include "audio_out.h"
+#include "encoder.h"
+#include "esp_console.h"
+#include "esp_log.h"
+#include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "net.h"
+#include "player.h"
+#include "lcd.h"
+#include "ui.h"
+
+static int c_wifi(int argc, char **argv) {
+    if (argc < 3) { printf("usage: wifi <ssid> <password>\n"); return 1; }
+    net_set_credentials(argv[1], argv[2]);
+    return 0;
+}
+static int c_play(int argc, char **argv) {
+    if (argc < 2) app_select_station(app_station());
+    else if (!strncmp(argv[1], "http", 4)) player_play(argv[1]);
+    else app_select_station(atoi(argv[1]));
+    return 0;
+}
+static int c_stop(int argc, char **argv) { player_stop(); return 0; }
+static int c_vol(int argc, char **argv) {
+    if (argc > 1) audio_out_set_volume(atoi(argv[1]));
+    printf("vol=%d\n", audio_out_get_volume());
+    return 0;
+}
+static int c_list(int argc, char **argv) {
+    for (int i = 0; i < station_count; i++)
+        printf("%c%d %s  %s\n", i == app_station() ? '*' : ' ', i, stations[i].name, stations[i].url);
+    return 0;
+}
+static int c_stat(int argc, char **argv) {
+    if (argc > 1) player_set_stats_period(atoi(argv[1]));
+    player_print_stats();
+    printf("title: %s\nrssi: %d\nenc raw: %ld\n", player_title(), net_rssi(), (long)encoder_raw_count());
+    return 0;
+}
+static int c_tone(int argc, char **argv) {
+    player_stop();
+    vTaskDelay(pdMS_TO_TICKS(200));
+    int hz = argc > 1 ? atoi(argv[1]) : 440, ms = argc > 2 ? atoi(argv[2]) : 2000;
+    printf("tone %d Hz %d ms\n", hz, ms);
+    audio_out_tone(hz, ms);
+    return 0;
+}
+static int c_i2spins(int argc, char **argv) {
+    if (argc < 4) { printf("usage: i2spins <bck> <ws> <dout>\n"); return 1; }
+    audio_out_set_pins(atoi(argv[1]), atoi(argv[2]), atoi(argv[3]));
+    return 0;
+}
+static int c_log(int argc, char **argv) {
+    if (argc < 3) { printf("usage: log <tag|*> <none|error|warn|info|debug|verbose>\n"); return 1; }
+    const char *lv[] = {"none", "error", "warn", "info", "debug", "verbose"};
+    for (int i = 0; i < 6; i++)
+        if (!strcmp(argv[2], lv[i])) { esp_log_level_set(argv[1], (esp_log_level_t)i); return 0; }
+    return 1;
+}
+static int c_tasks(int argc, char **argv) {
+    static char buf[1024];
+#if CONFIG_FREERTOS_USE_STATS_FORMATTING_FUNCTIONS
+    vTaskList(buf);
+    printf("name          state prio stack num core\n%s", buf);
+#else
+    (void)buf;
+    printf("enable CONFIG_FREERTOS_USE_TRACE_FACILITY + STATS_FORMATTING\n");
+#endif
+    return 0;
+}
+static int c_lcd(int argc, char **argv) {
+    if (argc == 2) { lcd_backlight(atoi(argv[1])); return 0; }
+    if (argc < 6) { printf("usage: lcd <swap> <mirror_x> <mirror_y> <gap_x> <gap_y> | lcd <backlight%%>\n"); return 1; }
+    lcd_set_orientation(atoi(argv[1]), atoi(argv[2]), atoi(argv[3]), atoi(argv[4]), atoi(argv[5]));
+    ui_redraw();
+    return 0;
+}
+static int c_reboot(int argc, char **argv) { esp_restart(); return 0; }
+
+void cmds_start(void) {
+    esp_console_repl_t *repl;
+    esp_console_repl_config_t rc = ESP_CONSOLE_REPL_CONFIG_DEFAULT();
+    rc.prompt = "radio>";
+    rc.task_core_id = 0;
+    esp_console_dev_uart_config_t uc = ESP_CONSOLE_DEV_UART_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_console_new_repl_uart(&uc, &rc, &repl));
+    const esp_console_cmd_t cmds[] = {
+        {.command = "wifi", .help = "wifi <ssid> <password>: save and connect", .func = c_wifi},
+        {.command = "play", .help = "play [index|url]", .func = c_play},
+        {.command = "stop", .help = "stop playback", .func = c_stop},
+        {.command = "vol", .help = "vol [0-100]", .func = c_vol},
+        {.command = "list", .help = "list stations", .func = c_list},
+        {.command = "stat", .help = "stat [period_s]: pipeline stats, 0 disables periodic", .func = c_stat},
+        {.command = "tone", .help = "tone [hz] [ms]: sine to I2S", .func = c_tone},
+        {.command = "i2spins", .help = "i2spins <bck> <ws> <dout>", .func = c_i2spins},
+        {.command = "log", .help = "log <tag|*> <level>", .func = c_log},
+        {.command = "tasks", .help = "FreeRTOS task list", .func = c_tasks},
+        {.command = "lcd", .help = "lcd <swap> <mx> <my> <gx> <gy> | lcd <backlight%>", .func = c_lcd},
+        {.command = "reboot", .help = "restart", .func = c_reboot},
+    };
+    for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++) ESP_ERROR_CHECK(esp_console_cmd_register(&cmds[i]));
+    esp_console_register_help_command();
+    ESP_ERROR_CHECK(esp_console_start_repl(repl));
+}
