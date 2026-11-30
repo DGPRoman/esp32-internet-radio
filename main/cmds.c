@@ -4,7 +4,6 @@
 #include <string.h>
 #include "app.h"
 #include "audio_out.h"
-#include "battery.h"
 #include "encoder.h"
 #include "esp_console.h"
 #include "esp_log.h"
@@ -97,11 +96,6 @@ static int c_lcd(int argc, char **argv) {
     ui_redraw();
     return 0;
 }
-static int c_bat(int argc, char **argv) {
-    int mv = battery_raw_mv();
-    printf("bat %d mV  %d%%  %s\n", mv, battery_percent(mv), battery_on_usb(mv) ? "usb" : "battery");
-    return 0;
-}
 static int c_reboot(int argc, char **argv) { esp_restart(); return 0; }
 
 void cmds_start(void) {
@@ -123,7 +117,6 @@ void cmds_start(void) {
         {.command = "log", .help = "log <tag|*> <level>", .func = c_log},
         {.command = "tasks", .help = "FreeRTOS task list", .func = c_tasks},
         {.command = "lcd", .help = "lcd <swap> <mx> <my> <gx> <gy> | lcd <backlight%>", .func = c_lcd},
-        {.command = "bat", .help = "battery voltage and percent", .func = c_bat},
         {.command = "reboot", .help = "restart", .func = c_reboot},
     };
     for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++) ESP_ERROR_CHECK(esp_console_cmd_register(&cmds[i]));

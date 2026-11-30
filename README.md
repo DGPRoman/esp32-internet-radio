@@ -3,7 +3,7 @@
 Internet radio on a LilyGO T-Display with a PCM5102 I2S DAC.
 
 > **Status: plays on the bench.** 6 stations stream without underruns; encoder,
-> buttons, the display UI, battery level and Wi-Fi setup from a phone work.
+> buttons, the display UI and Wi-Fi setup from a phone work.
 > Not yet run for hours; updates go over USB.
 
 ## Hardware

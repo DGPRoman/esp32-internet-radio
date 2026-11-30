@@ -1,5 +1,5 @@
 // Screen layout, landscape 240x135:
-//   0..16    top bar: "3/6", state, battery, Wi-Fi bars
+//   0..16    top bar: "3/6", state, Wi-Fi bars
 //   19..45   station name (bold)
 //   50..112  track title, word-wrapped to 3 lines
 //   118..134 stream format
@@ -8,7 +8,6 @@
 #include <stdio.h>
 #include <string.h>
 #include "app.h"
-#include "battery.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lcd.h"
@@ -39,33 +38,12 @@ static void draw_top(int idx, player_state_t ps, int bars) {
                       : net_mode() == NET_CONNECTING && ps != PLAYER_PLAYING ? "пошук Wi-Fi…"
                       : names[ps];
     snprintf(left, sizeof left, "%d/%d  %s", idx + 1, station_count, state);
-    lcd_text(0, 0, 150, &font_small, left, ps == PLAYER_PLAYING ? C_DIM : C_ACCENT, BG, ALIGN_LEFT);
+    lcd_text(0, 0, 208, &font_small, left, ps == PLAYER_PLAYING ? C_DIM : C_ACCENT, BG, ALIGN_LEFT);
     lcd_fill(208, 0, 32, font_small.height, BG);
     for (int i = 0; i < 4; i++) {
         int h = 4 + i * 3;
         lcd_fill(214 + i * 6, 14 - h, 4, h, i < bars ? C_TEXT : C_BAR_BG);
     }
-}
-
-// Battery: "87%" + icon, or "USB" with a full icon when no cell is being drained.
-// pct < 0 hides it.
-static void draw_battery(int pct, bool usb) {
-    char t[8];
-    if (pct < 0) { lcd_fill(150, 0, 58, font_small.height, BG); return; }
-    snprintf(t, sizeof t, usb ? "USB" : "%d%%", pct);
-    uint16_t c = usb ? C_BAR : pct <= 15 ? C_LOW : pct <= 35 ? C_ACCENT : C_OK;
-    lcd_text(150, 0, 33, &font_small, t, usb ? C_BAR : C_DIM, BG, ALIGN_RIGHT);
-    // outline 20x10 at (185,3) + nub
-    const int x = 185, y = 3, w = 20, h = 10;
-    lcd_fill(183, 0, 25, font_small.height, BG);
-    lcd_fill(x, y, w, 1, C_DIM);
-    lcd_fill(x, y + h - 1, w, 1, C_DIM);
-    lcd_fill(x, y, 1, h, C_DIM);
-    lcd_fill(x + w - 1, y, 1, h, C_DIM);
-    lcd_fill(x + w, y + 3, 2, h - 6, C_DIM);
-    int fill = usb ? w - 4 : (w - 4) * pct / 100;
-    if (fill < 1 && pct > 0) fill = 1;
-    if (fill > 0) lcd_fill(x + 2, y + 2, fill, h - 4, c);
 }
 
 // Word-wrap into up to 3 lines; the last line gets an ellipsis if text remains.
@@ -125,8 +103,7 @@ static void ui_task(void *arg) {
     player_state_t last_ps = -1;
     uint32_t last_chg = 0;
     char last_name[192] = "";
-    int tick = 0, bars = 0, pct = -1, last_pct = -2;
-    bool usb = false, last_usb = false;
+    int tick = 0, bars = 0;
     for (;;) {
         bool f = force;
         force = false;
@@ -134,17 +111,6 @@ static void ui_task(void *arg) {
         int idx = app_station();
         player_state_t ps = player_state();
         if (tick++ % 40 == 0) bars = rssi_bars(net_rssi());
-        if (tick % 100 == 1) {   // every 5 s
-            int mv = battery_mv();
-            usb = battery_on_usb(mv);
-            int p = battery_percent(mv);
-            // hysteresis: ignore 1% jitter
-            if (usb || pct < 0 || p > pct + 1 || p < pct - 1) pct = p;
-        }
-        if (f || pct != last_pct || usb != last_usb) {
-            draw_battery(pct, usb);
-            last_pct = pct; last_usb = usb;
-        }
         static net_mode_t last_mode = -1;
         static char last_status[64];
         net_mode_t wm = net_mode();
@@ -195,6 +161,5 @@ static void ui_task(void *arg) {
 
 void ui_start(void) {
     lcd_init();
-    battery_init();
     xTaskCreatePinnedToCore(ui_task, "ui", 4096, NULL, 3, NULL, 0);
 }

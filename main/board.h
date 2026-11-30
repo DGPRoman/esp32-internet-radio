@@ -20,9 +20,8 @@
 #define PIN_I2S_WS    25
 #define PIN_I2S_DOUT  22
 
-// Battery: 100k/100k divider to GPIO34 (ADC1 channel 6), enabled by GPIO14 high
-#define PIN_BAT_EN      14
-#define BAT_ADC_CHANNEL ADC_CHANNEL_6
+// GPIO34/14: battery divider. Not used: under load the cell sags too much for
+// the voltage to say anything about charge (removed 2026-11-30).
 
 // On-board ST7789 135x240
 #define PIN_LCD_MOSI  19
