@@ -33,5 +33,5 @@ const char *net_setup_ip(void);           // "" while setup runs on the AP
 void net_setup_close(void);              // back to trying saved networks
 const char *net_setup_ssid(void);
 const char *net_setup_pass(void);
-const char *net_status_text(void);        // last result, e.g. "не вдалося: Home"
+const char *net_status_text(void);        // last result, e.g. "failed: Home"
 int net_scan(net_scan_t *out, int max);   // blocking, ~2 s; strongest first

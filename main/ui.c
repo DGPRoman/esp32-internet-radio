@@ -33,10 +33,10 @@ static int rssi_bars(int rssi) {
 
 static void draw_top(int idx, player_state_t ps, int bars) {
     char left[32];
-    static const char *names[] = {"стоп", "з'єднання…", "буферизація…", "грає"};
-    const char *state = net_mode() == NET_SETUP ? "налаштування"
-                      : app_paused() ? "пауза"
-                      : net_mode() == NET_CONNECTING && ps != PLAYER_PLAYING ? "пошук Wi-Fi…"
+    static const char *names[] = {"stopped", "connecting…", "buffering…", "playing"};
+    const char *state = net_mode() == NET_SETUP ? "setup"
+                      : app_paused() ? "paused"
+                      : net_mode() == NET_CONNECTING && ps != PLAYER_PLAYING ? "finding Wi-Fi…"
                       : names[ps];
     snprintf(left, sizeof left, "%d/%d  %s", idx + 1, stations_count(), state);
     lcd_text(0, 0, 208, &font_small, left, ps == PLAYER_PLAYING ? C_DIM : C_ACCENT, BG, ALIGN_LEFT);
@@ -85,18 +85,18 @@ static void draw_title(const char *t) {
 static void draw_setup(void) {
     char l[64];
     if (net_setup_ip()[0]) {   // on the home network: phone on the same Wi-Fi
-        lcd_text(0, 50, LCD_W, &font_text, "З телефона в цій мережі:", C_TEXT, BG, ALIGN_LEFT);
+        lcd_text(0, 50, LCD_W, &font_text, "On a phone on this Wi-Fi:", C_TEXT, BG, ALIGN_LEFT);
         snprintf(l, sizeof l, "%s", net_setup_ip());
         lcd_text(0, 50 + font_text.height, LCD_W, &font_text, l, C_ACCENT, BG, ALIGN_LEFT);
-        lcd_text(0, 50 + 2 * font_text.height, LCD_W, &font_text, "Натисніть: готово", C_DIM, BG, ALIGN_LEFT);
-        lcd_text(0, 118, LCD_W, &font_small, "станції та Wi-Fi, гра на паузі", C_DIM, BG, ALIGN_LEFT);
+        lcd_text(0, 50 + 2 * font_text.height, LCD_W, &font_text, "Press the knob when done", C_DIM, BG, ALIGN_LEFT);
+        lcd_text(0, 118, LCD_W, &font_small, "stations and Wi-Fi, playback paused", C_DIM, BG, ALIGN_LEFT);
         return;
     }
     snprintf(l, sizeof l, "Wi-Fi: %s", net_setup_ssid());
     lcd_text(0, 50, LCD_W, &font_text, l, C_TEXT, BG, ALIGN_LEFT);
-    snprintf(l, sizeof l, "Пароль: %s", net_setup_pass());
+    snprintf(l, sizeof l, "Password: %s", net_setup_pass());
     lcd_text(0, 50 + font_text.height, LCD_W, &font_text, l, C_ACCENT, BG, ALIGN_LEFT);
-    lcd_text(0, 50 + 2 * font_text.height, LCD_W, &font_text, "Відкрийте 192.168.4.1", C_TEXT, BG, ALIGN_LEFT);
+    lcd_text(0, 50 + 2 * font_text.height, LCD_W, &font_text, "Open 192.168.4.1", C_TEXT, BG, ALIGN_LEFT);
     lcd_text(0, 118, LCD_W, &font_small, net_status_text(), C_DIM, BG, ALIGN_LEFT);
 }
 

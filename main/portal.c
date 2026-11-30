@@ -99,8 +99,8 @@ static int read_body(httpd_req_t *r, char *buf, size_t len) {
 // ---- pages ------------------------------------------------------------------------
 
 static const char HEAD[] =
-    "<!doctype html><html lang=uk><head><meta charset=utf-8>"
-    "<meta name=viewport content='width=device-width,initial-scale=1'><title>Радіо: налаштування</title><style>"
+    "<!doctype html><html lang=en><head><meta charset=utf-8>"
+    "<meta name=viewport content='width=device-width,initial-scale=1'><title>Radio setup</title><style>"
     "body{font-family:system-ui,sans-serif;max-width:28em;margin:0 auto;padding:1em;background:#111;color:#eee}"
     "h1{font-size:1.3em;color:#ffb000}h2{font-size:1em;color:#aaa;margin-top:1.5em}"
     "label{display:block;padding:.5em;border-bottom:1px solid #333}small{color:#888;float:right}"
@@ -119,13 +119,13 @@ static const char HEAD[] =
     "</style></head><body>";
 
 static void send_nav(httpd_req_t *r, bool stations_tab) {
-    httpd_resp_sendstr_chunk(r, stations_tab ? "<nav><a class=on href=/s>Станції</a><a href=/w>Wi-Fi</a></nav>"
-                                             : "<nav><a href=/s>Станції</a><a class=on href=/w>Wi-Fi</a></nav>");
+    httpd_resp_sendstr_chunk(r, stations_tab ? "<nav><a class=on href=/s>Stations</a><a href=/w>Wi-Fi</a></nav>"
+                                             : "<nav><a href=/s>Stations</a><a class=on href=/w>Wi-Fi</a></nav>");
 }
 
 static void send_close(httpd_req_t *r) {
-    httpd_resp_sendstr_chunk(r, "<form method=post action=/close><p><button>Готово: закрити налаштування</button></p>"
-                                "<p class=hint>Або натисніть енкодер на радіо.</p></form>");
+    httpd_resp_sendstr_chunk(r, "<form method=post action=/close><p><button>Done: close setup</button></p>"
+                                "<p class=hint>Or press the knob on the radio.</p></form>");
 }
 
 static esp_err_t see_other(httpd_req_t *r, const char *where) {
@@ -144,40 +144,40 @@ static esp_err_t page_wifi(httpd_req_t *r) {
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
     httpd_resp_sendstr_chunk(r, HEAD);
     send_nav(r, false);
-    httpd_resp_sendstr_chunk(r, "<h1>Підключення до Wi-Fi</h1>");
+    httpd_resp_sendstr_chunk(r, "<h1>Connect to Wi-Fi</h1>");
     const char *st = net_status_text();
-    if (!strncmp(st, "не вдалося", strlen("не вдалося"))) {
+    if (!strncmp(st, "failed", strlen("failed"))) {
         httpd_resp_sendstr_chunk(r, "<p class=st>");
         send_escaped(r, st);
-        httpd_resp_sendstr_chunk(r, ". Перевірте пароль.</p>");
+        httpd_resp_sendstr_chunk(r, ". Check the password.</p>");
     }
-    httpd_resp_sendstr_chunk(r, "<form method=post action=/connect><h2>Мережі поруч "
-                                "<a href=/w>оновити</a></h2>");
+    httpd_resp_sendstr_chunk(r, "<form method=post action=/connect><h2>Networks nearby "
+                                "<a href=/w>refresh</a></h2>");
     for (int i = 0; i < n; i++) {
         char rs[64];
         httpd_resp_sendstr_chunk(r, "<label><input type=radio name=ssid value=\"");
         send_escaped(r, found[i].ssid);
         httpd_resp_sendstr_chunk(r, i == 0 ? "\" checked> " : "\"> ");
         send_escaped(r, found[i].ssid);
-        snprintf(rs, sizeof rs, "<small>%s%s %d dBm</small></label>", found[i].saved ? "збережена · " : "",
+        snprintf(rs, sizeof rs, "<small>%s%s %d dBm</small></label>", found[i].saved ? "saved · " : "",
                  found[i].secure ? "🔒" : "", found[i].rssi);
         httpd_resp_sendstr_chunk(r, rs);
     }
-    if (!n) httpd_resp_sendstr_chunk(r, "<p>Нічого не знайдено.</p>");
+    if (!n) httpd_resp_sendstr_chunk(r, "<p>No networks found.</p>");
     httpd_resp_sendstr_chunk(r,
         "<label><input type=radio name=ssid value=''" );
     httpd_resp_sendstr_chunk(r, n ? ">" : " checked>");
-    httpd_resp_sendstr_chunk(r, " інша (прихована): <input type=text name=other maxlength=32></label>"
-        "<h2>Пароль</h2><input type=password name=pass maxlength=64 autocomplete=off>"
-        "<p><button>Підключити</button></p></form>");
+    httpd_resp_sendstr_chunk(r, " other (hidden): <input type=text name=other maxlength=32></label>"
+        "<h2>Password</h2><input type=password name=pass maxlength=64 autocomplete=off>"
+        "<p><button>Connect</button></p></form>");
     if (ns) {
-        httpd_resp_sendstr_chunk(r, "<h2>Збережені (радіо пам'ятає до 5)</h2>");
+        httpd_resp_sendstr_chunk(r, "<h2>Saved (the radio keeps up to 5)</h2>");
         for (int i = 0; i < ns; i++) {
             httpd_resp_sendstr_chunk(r, "<form class=f method=post action=/forget><span>");
             send_escaped(r, saved[i]);
             httpd_resp_sendstr_chunk(r, "</span><input type=hidden name=ssid value=\"");
             send_escaped(r, saved[i]);
-            httpd_resp_sendstr_chunk(r, "\"><button class=l>забути</button></form>");
+            httpd_resp_sendstr_chunk(r, "\"><button class=l>forget</button></form>");
         }
     }
     send_close(r);
@@ -203,9 +203,9 @@ static esp_err_t post_connect(httpd_req_t *r) {
     if (!ssid[0]) return see_other(r, "/w");
     ESP_LOGI(TAG, "connect requested: '%s'", ssid);
     net_connect_new(ssid, pass);
-    return simple_page(r, "<h1>Підключаюсь…</h1><p>Дивіться на екран радіо. Якщо вийде, "
-                          "ця мережа налаштування зникне, а мережу буде збережено.</p>"
-                          "<p>Якщо ні, налаштування залишиться: відкрийте <a href=/w>192.168.4.1</a> ще раз.</p>");
+    return simple_page(r, "<h1>Connecting…</h1><p>Watch the radio's screen. If it works, this setup "
+                          "network goes away and the network is saved.</p>"
+                          "<p>If not, setup stays open: open <a href=/w>192.168.4.1</a> again.</p>");
 }
 
 static esp_err_t post_forget(httpd_req_t *r) {
@@ -223,11 +223,11 @@ static esp_err_t page_stations(httpd_req_t *r) {
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
     httpd_resp_sendstr_chunk(r, HEAD);
     send_nav(r, true);
-    snprintf(line, sizeof line, "<h1>Станції <small>%d з %d</small></h1>", n, STATION_MAX);
+    snprintf(line, sizeof line, "<h1>Stations <small>%d of %d</small></h1>", n, STATION_MAX);
     httpd_resp_sendstr_chunk(r, line);
     if (httpd_req_get_url_query_str(r, q, sizeof q) == ESP_OK && !strcmp(q, "e=1"))
-        httpd_resp_sendstr_chunk(r, "<p class=st>Не вдалося додати: потрібні назва й адреса, що починається "
-                                    "з http:// або https://, без пробілів.</p>");
+        httpd_resp_sendstr_chunk(r, "<p class=st>Could not add it: a name and an address starting with "
+                                    "http:// or https://, without spaces, are needed.</p>");
     httpd_resp_sendstr_chunk(r, "<ol>");
     for (int i = 0; i < n; i++) {
         if (!station_get(i, name, sizeof name, url, sizeof url)) continue;
@@ -240,7 +240,7 @@ static esp_err_t page_stations(httpd_req_t *r) {
         if (i > 0) httpd_resp_sendstr_chunk(r, "<button class=l name=a value=up>↑</button>");
         if (i < n - 1) httpd_resp_sendstr_chunk(r, "<button class=l name=a value=down>↓</button>");
         if (n > 1) {
-            httpd_resp_sendstr_chunk(r, "<button class=l name=a value=del onclick=\"return confirm('Видалити «");
+            httpd_resp_sendstr_chunk(r, "<button class=l name=a value=del onclick=\"return confirm('Delete «");
             send_escaped(r, name);
             httpd_resp_sendstr_chunk(r, "»?')\">✕</button>");
         }
@@ -249,12 +249,12 @@ static esp_err_t page_stations(httpd_req_t *r) {
     httpd_resp_sendstr_chunk(r, "</ol>");
     if (n < STATION_MAX)
         httpd_resp_sendstr_chunk(r,
-            "<h2>Додати станцію</h2><form method=post action=/s/add>"
-            "<input type=text name=n placeholder='Назва' maxlength=40 required>"
+            "<h2>Add a station</h2><form method=post action=/s/add>"
+            "<input type=text name=n placeholder='Name' maxlength=40 required>"
             "<input type=url name=u placeholder='http://…' maxlength=200 required>"
-            "<button>Додати</button></form>"
-            "<p class=hint>Працюють потоки MP3 та AAC за адресою http://. Адреси https:// і ті, що "
-            "перенаправляють на https, можуть не грати: на шифрування бракує пам'яті.</p>");
+            "<button>Add</button></form>"
+            "<p class=hint>MP3 and AAC streams over http:// work. https:// addresses, and ones that "
+            "redirect to https, may not play: there is not enough memory for encryption.</p>");
     send_close(r);
     httpd_resp_sendstr_chunk(r, "</body></html>");
     return httpd_resp_sendstr_chunk(r, NULL);
@@ -306,8 +306,8 @@ static esp_err_t page_root(httpd_req_t *r) { return captive ? page_wifi(r) : pag
 
 static esp_err_t post_close(httpd_req_t *r) {
     net_setup_close();
-    return simple_page(r, "<h1>Готово</h1><p>Налаштування закрито, радіо знову грає. "
-                          "Щоб відкрити їх ще раз, затисніть енкодер.</p>");
+    return simple_page(r, "<h1>Done</h1><p>Setup is closed and the radio plays again. "
+                          "To open it again, hold the knob.</p>");
 }
 
 // Anything else (OS captive-portal probes, typed URLs) goes to the form.

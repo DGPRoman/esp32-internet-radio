@@ -215,7 +215,7 @@ static bool try_join(const saved_t *n) {
     xEventGroupClearBits(eg, CONNECTED | FAILED);
     esp_wifi_set_config(WIFI_IF_STA, &wc);
     ESP_LOGI(TAG, "joining '%s'", n->ssid);
-    set_status("підключення: %s", n->ssid);
+    set_status("connecting: %s", n->ssid);
     esp_wifi_connect();
     EventBits_t b = xEventGroupWaitBits(eg, CONNECTED | FAILED, pdFALSE, pdFALSE, pdMS_TO_TICKS(15000));
     if (b & CONNECTED) {
@@ -224,7 +224,7 @@ static bool try_join(const saved_t *n) {
         return true;
     }
     esp_wifi_disconnect();
-    set_status("не вдалося: %s", n->ssid);
+    set_status("failed: %s", n->ssid);
     return false;
 }
 
