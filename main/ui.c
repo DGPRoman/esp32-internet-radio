@@ -34,7 +34,10 @@ static int rssi_bars(int rssi) {
 static void draw_top(int idx, player_state_t ps, int bars) {
     char left[32];
     static const char *names[] = {"стоп", "з'єднання…", "буферизація…", "грає"};
-    const char *state = app_paused() ? "пауза" : names[ps];
+    const char *state = net_mode() == NET_SETUP ? "налашт. Wi-Fi"
+                      : app_paused() ? "пауза"
+                      : net_mode() == NET_CONNECTING && ps != PLAYER_PLAYING ? "пошук Wi-Fi…"
+                      : names[ps];
     snprintf(left, sizeof left, "%d/%d  %s", idx + 1, station_count, state);
     lcd_text(0, 0, 150, &font_small, left, ps == PLAYER_PLAYING ? C_DIM : C_ACCENT, BG, ALIGN_LEFT);
     lcd_fill(208, 0, 32, font_small.height, BG);
@@ -99,6 +102,17 @@ static void draw_title(const char *t) {
     }
 }
 
+// Setup AP instructions in the title + format area.
+static void draw_setup(void) {
+    char l[64];
+    snprintf(l, sizeof l, "Wi-Fi: %s", net_setup_ssid());
+    lcd_text(0, 50, LCD_W, &font_text, l, C_TEXT, BG, ALIGN_LEFT);
+    snprintf(l, sizeof l, "Пароль: %s", net_setup_pass());
+    lcd_text(0, 50 + font_text.height, LCD_W, &font_text, l, C_ACCENT, BG, ALIGN_LEFT);
+    lcd_text(0, 50 + 2 * font_text.height, LCD_W, &font_text, "Відкрийте 192.168.4.1", C_TEXT, BG, ALIGN_LEFT);
+    lcd_text(0, 118, LCD_W, &font_small, net_status_text(), C_DIM, BG, ALIGN_LEFT);
+}
+
 static void draw_format(void) {
     char f[48];
     player_format(f, sizeof f);
@@ -131,9 +145,28 @@ static void ui_task(void *arg) {
             draw_battery(pct, usb);
             last_pct = pct; last_usb = usb;
         }
-        if (f || idx != last_idx || ps != last_ps || bars != last_bars || app_paused() != last_paused) {
+        static net_mode_t last_mode = -1;
+        static char last_status[64];
+        net_mode_t wm = net_mode();
+        bool setup_changed = wm != last_mode || (wm == NET_SETUP && strcmp(last_status, net_status_text()));
+        if (setup_changed) {
+            if (wm == NET_SETUP) draw_setup();
+            else if (last_mode == NET_SETUP) { last_name[0] = 1; last_name[1] = 0; last_chg = ~player_change_count(); }
+            strlcpy(last_status, net_status_text(), sizeof last_status);
+        }
+        if (f || idx != last_idx || ps != last_ps || bars != last_bars || app_paused() != last_paused || wm != last_mode) {
             draw_top(idx, ps, bars);
             last_ps = ps; last_bars = bars; last_paused = app_paused();
+        }
+        last_mode = wm;
+        if (wm == NET_SETUP) {
+            if (f) draw_setup();
+            if (f || idx != last_idx) {
+                lcd_text(0, 19, LCD_W, &font_big, stations[idx].name, C_ACCENT, BG, ALIGN_LEFT);
+                last_idx = idx;
+            }
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
         }
         // Station: the configured name; the stream's own icy-name is shown under it
         // only while no track title is known.

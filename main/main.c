@@ -74,8 +74,8 @@ void app_main(void) {
     cmds_start();
 
     cur_station = st % station_count;
-    if (net_wait_connected(15000)) app_select_station(cur_station);
-    else ESP_LOGW(TAG, "no network yet; `wifi <ssid> <pass>` then `play`");
+    play_station = cur_station;
+    bool started = false;   // first tune waits for the network
     dirty_since = 0;
 
     for (;;) {
@@ -102,10 +102,16 @@ void app_main(void) {
                 app_select_station(cur_station - 1);
                 break;
             case INPUT_LONG:
-                ESP_LOGI(TAG, "INPUT long-press");
-                player_print_stats();
+                // Long press: open the Wi-Fi setup access point, or close it again.
+                ESP_LOGI(TAG, "INPUT long-press -> wifi setup %s", net_mode() == NET_SETUP ? "close" : "open");
+                if (net_mode() == NET_SETUP) net_setup_close();
+                else net_setup_open();
                 break;
             }
+        }
+        if (!started && net_wait_connected(0)) {
+            started = true;
+            if (!paused && player_state() != PLAYER_PLAYING) app_select_station(cur_station);
         }
         if (tune_at && esp_timer_get_time() > tune_at) app_select_station(cur_station);
         if (dirty_since && esp_timer_get_time() - dirty_since > 3000000) {

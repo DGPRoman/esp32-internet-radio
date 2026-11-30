@@ -17,8 +17,23 @@
 #include "ui.h"
 
 static int c_wifi(int argc, char **argv) {
-    if (argc < 3) { printf("usage: wifi <ssid> <password>\n"); return 1; }
-    net_set_credentials(argv[1], argv[2]);
+    if (argc == 1 || !strcmp(argv[1], "list")) {
+        char s[NET_MAX_SAVED][33];
+        int n = net_saved(s, NET_MAX_SAVED);
+        for (int i = 0; i < n; i++) printf("%d %s\n", i, s[i]);
+        printf("mode=%d status=%s\n", net_mode(), net_status_text());
+        return 0;
+    }
+    if (!strcmp(argv[1], "setup")) { net_setup_open(); return 0; }
+    if (!strcmp(argv[1], "close")) { net_setup_close(); return 0; }
+    if (!strcmp(argv[1], "scan")) {
+        static net_scan_t f[NET_MAX_SCAN];
+        int n = net_scan(f, NET_MAX_SCAN);
+        for (int i = 0; i < n; i++) printf("%4d %c%c %s\n", f[i].rssi, f[i].secure ? '*' : ' ', f[i].saved ? 'S' : ' ', f[i].ssid);
+        return 0;
+    }
+    if (!strcmp(argv[1], "forget") && argc > 2) { net_forget(argv[2]); return 0; }
+    net_connect_new(argv[1], argc > 2 ? argv[2] : "");
     return 0;
 }
 static int c_play(int argc, char **argv) {
@@ -97,7 +112,7 @@ void cmds_start(void) {
     esp_console_dev_uart_config_t uc = ESP_CONSOLE_DEV_UART_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_console_new_repl_uart(&uc, &rc, &repl));
     const esp_console_cmd_t cmds[] = {
-        {.command = "wifi", .help = "wifi <ssid> <password>: save and connect", .func = c_wifi},
+        {.command = "wifi", .help = "wifi [list|scan|setup|close|forget <ssid>|<ssid> <password>]", .func = c_wifi},
         {.command = "play", .help = "play [index|url]", .func = c_play},
         {.command = "stop", .help = "stop playback", .func = c_stop},
         {.command = "vol", .help = "vol [0-100]", .func = c_vol},
