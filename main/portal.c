@@ -111,11 +111,7 @@ static const char HEAD[] =
     "form.f{display:flex;justify-content:space-between;align-items:center;padding:.4em 0;border-bottom:1px solid #333}"
     "nav{display:flex;gap:.5em;margin-bottom:.5em}nav a{flex:1;text-align:center;padding:.5em;border-radius:4px;"
     "background:#222;color:#eee;text-decoration:none}nav a.on{background:#ffb000;color:#111}"
-    "ol{padding:0;list-style:none;counter-reset:n}ol li{display:flex;align-items:center;gap:.5em;padding:.4em 0;"
-    "border-bottom:1px solid #333;counter-increment:n}ol li:before{content:counter(n);color:#888;min-width:1.5em}"
-    "ol li div{flex:1;min-width:0}ol li small{display:block;float:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
-    "ol li form{display:flex;gap:.3em;flex-shrink:0}input[type=url]{width:100%;box-sizing:border-box;padding:.6em;"
-    "margin:.3em 0;background:#222;color:#eee;border:1px solid #444;border-radius:4px;font-size:1em}.hint{color:#888;font-size:.9em}"
+    ".hint{color:#888;font-size:.9em}"
     "</style></head><body>";
 
 static void send_nav(httpd_req_t *r, bool stations_tab) {
@@ -216,49 +212,62 @@ static esp_err_t post_forget(httpd_req_t *r) {
 
 // ---- stations ---------------------------------------------------------------------
 
+// The stations page and the catalog are static files in flash (web/); the page
+// talks to the JSON API below.
+extern const char stations_html_start[] asm("_binary_stations_html_start");
+extern const char stations_html_end[] asm("_binary_stations_html_end");
+extern const char catalog_js_start[] asm("_binary_catalog_js_start");
+extern const char catalog_js_end[] asm("_binary_catalog_js_end");
+
 static esp_err_t page_stations(httpd_req_t *r) {
-    char name[STATION_NAME_LEN], url[STATION_URL_LEN], q[8], line[96];
-    int n = stations_count();
     httpd_resp_set_type(r, "text/html; charset=utf-8");
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
-    httpd_resp_sendstr_chunk(r, HEAD);
-    send_nav(r, true);
-    snprintf(line, sizeof line, "<h1>Stations <small>%d of %d</small></h1>", n, STATION_MAX);
-    httpd_resp_sendstr_chunk(r, line);
-    if (httpd_req_get_url_query_str(r, q, sizeof q) == ESP_OK && !strcmp(q, "e=1"))
-        httpd_resp_sendstr_chunk(r, "<p class=st>Could not add it: a name and an address starting with "
-                                    "http:// or https://, without spaces, are needed.</p>");
-    httpd_resp_sendstr_chunk(r, "<ol>");
-    for (int i = 0; i < n; i++) {
-        if (!station_get(i, name, sizeof name, url, sizeof url)) continue;
-        httpd_resp_sendstr_chunk(r, "<li><div>");
-        send_escaped(r, name);
-        httpd_resp_sendstr_chunk(r, "<small>");
-        send_escaped(r, url);
-        snprintf(line, sizeof line, "</small></div><form method=post action=/s/edit><input type=hidden name=i value=%d>", i);
-        httpd_resp_sendstr_chunk(r, line);
-        if (i > 0) httpd_resp_sendstr_chunk(r, "<button class=l name=a value=up>↑</button>");
-        if (i < n - 1) httpd_resp_sendstr_chunk(r, "<button class=l name=a value=down>↓</button>");
-        if (n > 1) {
-            httpd_resp_sendstr_chunk(r, "<button class=l name=a value=del onclick=\"return confirm('Delete «");
-            send_escaped(r, name);
-            httpd_resp_sendstr_chunk(r, "»?')\">✕</button>");
-        }
-        httpd_resp_sendstr_chunk(r, "</form></li>");
+    return httpd_resp_send(r, stations_html_start, stations_html_end - stations_html_start - 1);
+}
+
+static esp_err_t page_catalog(httpd_req_t *r) {
+    httpd_resp_set_type(r, "text/javascript; charset=utf-8");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    return httpd_resp_send(r, catalog_js_start, catalog_js_end - catalog_js_start - 1);
+}
+
+static void send_json_str(httpd_req_t *r, const char *s) {
+    char out[96];
+    size_t o = 0;
+    out[o++] = '"';
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '"' || c == '\\') { out[o++] = '\\'; out[o++] = c; }
+        else if (c < 0x20) o += snprintf(out + o, 7, "\\u%04x", c);
+        else out[o++] = c;
+        if (o > sizeof out - 8) { out[o] = 0; httpd_resp_sendstr_chunk(r, out); o = 0; }
     }
-    httpd_resp_sendstr_chunk(r, "</ol>");
-    if (n < STATION_MAX)
-        httpd_resp_sendstr_chunk(r,
-            "<h2>Add a station</h2><form method=post action=/s/add>"
-            "<input type=text name=n placeholder='Name' maxlength=40 required>"
-            "<input type=url name=u placeholder='http://…' maxlength=200 required>"
-            "<button>Add</button></form>"
-            "<p class=hint>MP3 and AAC streams over http:// work. https:// addresses, and ones that "
-            "redirect to https, may not play: there is not enough memory for encryption.</p>");
-    send_close(r);
-    httpd_resp_sendstr_chunk(r, "</body></html>");
+    out[o++] = '"';
+    out[o] = 0;
+    httpd_resp_sendstr_chunk(r, out);
+}
+
+// {"ok":true,"ap":false,"max":40,"list":[{"n":"ROKS","u":"http://..."},...]}
+static esp_err_t send_list(httpd_req_t *r, bool ok) {
+    char name[STATION_NAME_LEN], url[STATION_URL_LEN], line[64];
+    httpd_resp_set_type(r, "application/json");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    snprintf(line, sizeof line, "{\"ok\":%s,\"ap\":%s,\"max\":%d,\"list\":[", ok ? "true" : "false",
+             captive ? "true" : "false", STATION_MAX);
+    httpd_resp_sendstr_chunk(r, line);
+    for (int i = 0, n = stations_count(); i < n; i++) {
+        if (!station_get(i, name, sizeof name, url, sizeof url)) continue;
+        httpd_resp_sendstr_chunk(r, i ? ",{\"n\":" : "{\"n\":");
+        send_json_str(r, name);
+        httpd_resp_sendstr_chunk(r, ",\"u\":");
+        send_json_str(r, url);
+        httpd_resp_sendstr_chunk(r, "}");
+    }
+    httpd_resp_sendstr_chunk(r, "]}");
     return httpd_resp_sendstr_chunk(r, NULL);
 }
+
+static esp_err_t api_stations(httpd_req_t *r) { return send_list(r, true); }
 
 // Cut a UTF-8 string to fit len bytes without splitting a character.
 static void utf8_fit(char *s, size_t len) {
@@ -278,27 +287,28 @@ static void trim(char *s) {
 
 static char body[1024];   // handlers run one at a time in the server task
 
-static esp_err_t post_station_add(httpd_req_t *r) {
+static esp_err_t api_add(httpd_req_t *r) {
     char name[3 * STATION_NAME_LEN], url[3 * STATION_URL_LEN];
-    if (read_body(r, body, sizeof body) < 0) return see_other(r, "/s?e=1");
+    if (read_body(r, body, sizeof body) < 0) return send_list(r, false);
     form_field(body, "n", name, sizeof name);
     form_field(body, "u", url, sizeof url);
     for (char *p = name; *p; p++) if (*p == '\t' || *p == '\r' || *p == '\n') *p = ' ';
     trim(name);
     trim(url);
     utf8_fit(name, STATION_NAME_LEN);
-    return see_other(r, station_add(name, url) ? "/s" : "/s?e=1");
+    return send_list(r, station_add(name, url));
 }
 
-static esp_err_t post_station_edit(httpd_req_t *r) {
+static esp_err_t api_edit(httpd_req_t *r) {
     char a[8], i[8];
+    bool ok = false;
     if (read_body(r, body, sizeof body) >= 0 && form_field(body, "a", a, sizeof a) && form_field(body, "i", i, sizeof i)) {
         int idx = atoi(i);
-        if (!strcmp(a, "up")) station_move(idx, -1);
-        else if (!strcmp(a, "down")) station_move(idx, +1);
-        else if (!strcmp(a, "del")) station_delete(idx);
+        if (!strcmp(a, "up")) ok = station_move(idx, -1);
+        else if (!strcmp(a, "down")) ok = station_move(idx, +1);
+        else if (!strcmp(a, "del")) ok = station_delete(idx);
     }
-    return see_other(r, "/s");
+    return send_list(r, ok);
 }
 
 // Setup on the AP is usually about Wi-Fi; on the home network about stations.
@@ -339,7 +349,7 @@ void portal_start(bool on_ap) {
     httpd_config_t c = HTTPD_DEFAULT_CONFIG();
     c.core_id = 0;
     c.stack_size = 6144;
-    c.max_uri_handlers = 10;
+    c.max_uri_handlers = 12;
     c.max_open_sockets = 4;
     c.lru_purge_enable = true;
     if (httpd_start(&server, &c) != ESP_OK) { ESP_LOGE(TAG, "httpd failed"); server = NULL; return; }
@@ -347,8 +357,10 @@ void portal_start(bool on_ap) {
         {.uri = "/", .method = HTTP_GET, .handler = page_root},
         {.uri = "/w", .method = HTTP_GET, .handler = page_wifi},
         {.uri = "/s", .method = HTTP_GET, .handler = page_stations},
-        {.uri = "/s/add", .method = HTTP_POST, .handler = post_station_add},
-        {.uri = "/s/edit", .method = HTTP_POST, .handler = post_station_edit},
+        {.uri = "/catalog.js", .method = HTTP_GET, .handler = page_catalog},
+        {.uri = "/api/stations", .method = HTTP_GET, .handler = api_stations},
+        {.uri = "/api/add", .method = HTTP_POST, .handler = api_add},
+        {.uri = "/api/edit", .method = HTTP_POST, .handler = api_edit},
         {.uri = "/connect", .method = HTTP_POST, .handler = post_connect},
         {.uri = "/forget", .method = HTTP_POST, .handler = post_forget},
         {.uri = "/close", .method = HTTP_POST, .handler = post_close},

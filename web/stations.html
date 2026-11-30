@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radio setup</title>
+<style>
+:root{--bg:#111;--card:#1a1a1a;--card2:#222;--fg:#eee;--mut:#999;--acc:#ffb000;--ok:#3ecf8e;--bad:#f66;--line:#333}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:900px;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:12px 16px 90px}
+nav{display:flex;gap:8px;margin-bottom:8px}
+nav a{flex:1;text-align:center;padding:8px;border-radius:6px;background:var(--card2);color:var(--fg);text-decoration:none}
+nav a.on{background:var(--acc);color:#111}
+h1{font-size:20px;margin:14px 0 6px;color:var(--acc)}
+h1 small{color:var(--mut);font-size:14px;font-weight:400}
+h2{font-size:15px;color:var(--mut);margin:18px 0 6px}
+.note{color:var(--mut);font-size:13.5px}
+.err{color:var(--bad)}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--card2);color:var(--fg);border-radius:6px;padding:5px 10px}
+button.p{background:var(--acc);border-color:var(--acc);color:#111;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+input[type=text],input[type=url],input[type=search]{width:100%;padding:9px 11px;margin:4px 0;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:15px}
+#mine{list-style:none;padding:0;margin:0;counter-reset:n}
+#mine li{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);counter-increment:n}
+#mine li:before{content:counter(n);color:var(--mut);min-width:1.4em}
+#mine li.playing{background:var(--card2)}
+.grow{flex:1;min-width:0}
+.u{display:block;color:var(--mut);font:12px ui-monospace,Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btns{display:flex;gap:4px;flex-shrink:0}
+.controls{position:sticky;top:0;z-index:5;background:rgba(17,17,17,.97);padding:6px 0;border-bottom:1px solid var(--line)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.chip{border-radius:999px;padding:3px 10px;font-size:13px}
+.chip.on{background:var(--acc);border-color:var(--acc);color:#111}
+.chip .n{opacity:.6;margin-left:4px;font-size:11.5px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px}
+.st{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.st.playing{border-color:var(--acc)}
+.top{display:flex;align-items:center;gap:7px}
+.name{font-weight:650;flex:1;min-width:0}
+.badge{font-size:11px;padding:1px 7px;border-radius:999px;color:var(--ok);border:1px solid rgba(62,207,142,.5);white-space:nowrap}
+.tags{display:flex;flex-wrap:wrap;gap:4px}
+.tag{font-size:11.5px;color:var(--mut);background:#0b0b0b;border-radius:4px;padding:1px 6px}
+.desc{font-size:13.5px;color:#ccc}
+.meta{font-size:12px;color:var(--mut)}
+#bar{position:fixed;left:0;right:0;bottom:0;background:#0b0b0b;border-top:1px solid var(--line);z-index:9}
+#bar .in{max-width:900px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:10px}
+#np{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+#np small{color:var(--mut)}
+#vol{width:90px}
+#toast{position:fixed;bottom:70px;left:50%;transform:translateX(-50%);background:var(--ok);color:#06140d;padding:6px 14px;border-radius:8px;font-size:13.5px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:10}
+#toast.bad{background:var(--bad);color:#fff}
+.done{margin:22px 0 4px;width:100%;padding:10px}
+</style>
+</head>
+<body>
+<nav><a class="on" href="/s">Stations</a><a href="/w">Wi-Fi</a></nav>
+
+<h1>On the radio <small id="count"></small></h1>
+<p class="note">The knob steps through these in this order. ▶ listens on this phone.</p>
+<p class="note" id="apnote" hidden>This phone is on the radio's setup network, which has no internet, so listening here will not work. Adding stations does.</p>
+<ul id="mine"><li class="note">Loading…</li></ul>
+
+<h2>Add your own</h2>
+<form id="add">
+  <input type="text" name="n" placeholder="Name" maxlength="40" required>
+  <input type="url" name="u" placeholder="http://…" maxlength="200" required>
+  <button class="p">Add</button>
+</form>
+<p class="note">MP3 and AAC streams over http:// work. https:// addresses, and ones that redirect to https, may not play: there is not enough memory for encryption.</p>
+
+<h1>Catalog <small id="ccount"></small></h1>
+<p class="note">Streams checked on 2026-11-30: MP3, up to 320 kbps, no https redirects.</p>
+<div class="controls">
+  <input id="q" type="search" placeholder="Search: name, genre, country, description…" autocomplete="off">
+  <div class="chips" id="chips"></div>
+</div>
+<div id="list"></div>
+
+<form method="post" action="/close"><button class="p done">Done: close setup</button></form>
+<p class="note">Or press the knob on the radio. It goes back to playing.</p>
+
+<div id="bar"><div class="in">
+  <button id="stop" disabled>■ Stop</button>
+  <div id="np"><small>Nothing playing on the phone</small></div>
+  <input id="vol" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Volume">
+</div></div>
+<div id="toast"></div>
+<audio id="au" preload="none"></audio>
+
+<script src="/catalog.js"></script>
+<script>
+const GENRES = [
+ ['all','All'],['ua','🇺🇦 Ukraine'],['news','News'],['rock','Rock'],['metal','Metal'],['pop','Pop / dance'],
+ ['jazz','Jazz'],['classical','Classical'],['electronic','Electronic'],['chill','Chill / lounge / ambient'],['lofi','Lo-fi'],
+ ['indie','Indie / alternative'],['hiphop','Hip-hop'],['retro','Retro'],['soul','Soul / funk'],['blues','Blues'],
+ ['reggae','Reggae'],['world','World'],['soundtrack','Soundtracks'],['soma','SomaFM'],['onradio','On the radio']
+];
+const GL = Object.fromEntries(GENRES);
+const $ = id => document.getElementById(id);
+const flag = cc => cc && cc.length===2 ? String.fromCodePoint(...[...cc.toUpperCase()].map(c=>0x1F1A5+c.charCodeAt(0))) : '🌐';
+const esc = t => String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const CAT = typeof CATALOG !== 'undefined' ? CATALOG : [];
+
+let mine = [], max = 40, genre = 'all', q = '', curUrl = '', curName = '';
+const onRadio = u => mine.some(m => m.u === u);
+const keys = s => [...s.g, s.s==='ua'?'ua':null, onRadio(s.u)?'onradio':null].filter(Boolean);
+
+function toast(t, bad){ const el=$('toast'); el.textContent=t; el.className=bad?'bad':''; el.style.opacity=1; clearTimeout(toast.t); toast.t=setTimeout(()=>el.style.opacity=0,1800); }
+
+// ---- the radio's list ----
+async function api(path, body){
+  const r = await fetch(path, body ? {method:'POST', body:new URLSearchParams(body)} : {});
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  return r.json();
+}
+function apply(d){
+  mine = d.list; max = d.max; $('apnote').hidden = !d.ap;
+  renderMine(); renderChips(); render();
+}
+function renderMine(){
+  $('count').textContent = `${mine.length} of ${max}`;
+  $('mine').innerHTML = mine.map((s,i)=>`<li class="${s.u===curUrl?'playing':''}"><div class="grow">${esc(s.n)}<span class="u">${esc(s.u)}</span></div>
+    <div class="btns"><button data-u="${esc(s.u)}" data-n="${esc(s.n)}" class="listen">${s.u===curUrl?'■':'▶'}</button>
+    <button data-i="${i}" data-a="up" ${i?'':'disabled'}>↑</button><button data-i="${i}" data-a="down" ${i<mine.length-1?'':'disabled'}>↓</button>
+    <button data-i="${i}" data-a="del" ${mine.length>1?'':'disabled'}>✕</button></div></li>`).join('');
+  $('add').querySelector('button').disabled = mine.length >= max;
+}
+async function edit(i, a){
+  if(a==='del' && !confirm(`Delete “${mine[i].n}”?`)) return;
+  try{ apply(await api('/api/edit', {i, a})); }catch(e){ toast('Failed: '+e.message, true); }
+}
+async function add(n, u){
+  try{
+    const d = await api('/api/add', {n, u});
+    apply(d);
+    if(d.ok) toast('Added: '+n); else toast('Could not add: a name and an http:// or https:// address are needed, and the list must not be full', true);
+    return d.ok;
+  }catch(e){ toast('Failed: '+e.message, true); return false; }
+}
+$('mine').addEventListener('click', e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  if(b.classList.contains('listen')) listen(b.dataset.u, b.dataset.n); else edit(+b.dataset.i, b.dataset.a);
+});
+$('add').addEventListener('submit', async e=>{
+  e.preventDefault();
+  const f = e.target;
+  if(await add(f.n.value.trim(), f.u.value.trim())) f.reset();
+});
+
+// ---- catalog ----
+function renderChips(){
+  $('chips').innerHTML = GENRES.map(([k,l])=>{
+    const n = k==='all' ? CAT.length : CAT.filter(s=>keys(s).includes(k)).length;
+    return `<button class="chip${k===genre?' on':''}" data-g="${k}">${l}<span class="n">${n}</span></button>`;
+  }).join('');
+}
+function card(s,i){
+  const on = onRadio(s.u), pl = s.u===curUrl;
+  return `<div class="st${pl?' playing':''}">
+  <div class="top"><span title="${s.c}">${flag(s.c)}</span><span class="name">${esc(s.n)}</span>${on?'<span class="badge">on the radio</span>':''}</div>
+  <div class="tags">${s.g.map(g=>`<span class="tag">${GL[g]||g}</span>`).join('')}<span class="tag">${esc(s.t)}</span></div>
+  <div class="desc">${esc(s.d)}</div>
+  <div class="meta">${s.c} · MP3 · ${s.br} kbps</div>
+  <div class="btns"><button class="p listen" data-u="${esc(s.u)}" data-n="${esc(s.n)}">${pl?'■ Stop':'▶ Listen'}</button>
+  <button class="addc" data-i="${i}" ${on||mine.length>=max?'disabled':''}>${on?'✓ Added':'+ Add to radio'}</button></div>
+</div>`;
+}
+function render(){
+  const ql = q.trim().toLowerCase();
+  const match = s => (genre==='all'||keys(s).includes(genre)) &&
+    (!ql || [s.n,s.c,s.t,s.d,s.u,...s.g.map(g=>GL[g]||g)].join(' ').toLowerCase().includes(ql));
+  const ua = [], w = [];
+  CAT.forEach((s,i)=>{ if(match(s)) (s.s==='ua'?ua:w).push(card(s,i)); });
+  let h = '';
+  if(ua.length) h += `<h2>🇺🇦 Ukraine (${ua.length})</h2><div class="grid">${ua.join('')}</div>`;
+  if(w.length) h += `<h2>🌍 World (${w.length})</h2><div class="grid">${w.join('')}</div>`;
+  $('list').innerHTML = h || '<p class="note">Nothing found.</p>';
+  $('ccount').textContent = CAT.length ? `${CAT.length} stations` : '';
+}
+$('chips').addEventListener('click', e=>{ const b=e.target.closest('.chip'); if(!b) return; genre=b.dataset.g; renderChips(); render(); });
+$('q').addEventListener('input', e=>{ q=e.target.value; render(); });
+$('list').addEventListener('click', e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  if(b.classList.contains('listen')) listen(b.dataset.u, b.dataset.n);
+  else if(b.classList.contains('addc')){ const s=CAT[+b.dataset.i]; b.disabled=true; add(s.n.slice(0,40), s.u); }
+});
+
+// ---- listening on the phone ----
+const au = $('au');
+const np = t => $('np').innerHTML = t;
+function refresh(){ renderMine(); render(); }
+function stop(){
+  au.pause(); au.removeAttribute('src'); au.load();
+  curUrl = ''; $('stop').disabled = true; np('<small>Nothing playing on the phone</small>'); refresh();
+}
+function listen(u, n){
+  if(curUrl===u){ stop(); return; }
+  au.pause();
+  curUrl = u; curName = n; $('stop').disabled = false;
+  np(`<b>${esc(n)}</b> <small>· connecting…</small>`);
+  au.src = u;
+  au.play().catch(err=>{ if(curUrl===u) np(`<b>${esc(n)}</b> <small>· error: ${esc(err.message||err)}</small>`); });
+  refresh();
+}
+au.addEventListener('playing', ()=>{ if(curUrl) np(`<b>${esc(curName)}</b> <small>· playing</small>`); });
+au.addEventListener('error', ()=>{ if(curUrl) np(`<b>${esc(curName)}</b> <small>· this stream does not play in the browser</small>`); });
+$('stop').addEventListener('click', stop);
+const vol=$('vol'); au.volume=+vol.value; vol.addEventListener('input', ()=>au.volume=+vol.value);
+
+renderChips(); render();
+api('/api/stations').then(apply).catch(e=>{ $('mine').innerHTML = `<li class="err">Could not load the radio's list: ${esc(e.message)}</li>`; });
+</script>
+</body>
+</html>

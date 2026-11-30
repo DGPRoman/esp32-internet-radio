@@ -48,12 +48,16 @@ web server needs the stream's memory) and resumes when setup closes.
 
 - **Connected to Wi-Fi:** the pages run on the home network; the screen shows
   the radio's address (e.g. `192.168.1.57`) to open from a phone on the same
-  network. The **Stations** tab lists the stations with ↑ ↓ ✕ and a form to add
-  one (name + `http://` stream URL, up to 40 stations). The **Wi-Fi** tab is
+  network. The **Stations** tab lists the radio's stations with ↑ ↓ ✕, a form
+  to add your own (name + `http://` stream URL, up to 40 stations), and a
+  catalog of 122 checked MP3 stations with search and genre filters: ▶ listens
+  on the phone, "+ Add to radio" adds one. The **Wi-Fi** tab is
   the same form as below.
 - **Not connected:** the setup access point described below.
 
-Stations live in their own small NVS partition (`stations`, 64 KB) and are read
+The page and the catalog are static files in `web/`, embedded in the firmware
+(flash, not RAM); the page edits the list through a small JSON API
+(`/api/stations`, `/api/add`, `/api/edit`). Stations live in their own small NVS partition (`stations`, 64 KB) and are read
 one at a time, so the list costs no RAM while playing. The first boot seeds 6
 default stations.
 
