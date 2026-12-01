@@ -119,8 +119,8 @@ void app_main(void) {
                 else app_select_station(cur_station + (ev.kind == INPUT_RIGHT ? 1 : -1));
                 break;
             case INPUT_CLOCK:
-                // Long press of a side button: clock and weather, or back to the radio.
-                ESP_LOGI(TAG, "INPUT side long-press -> clock %s", in_clock ? "close" : "open");
+                // Double click of the knob: clock and weather, or back to the radio.
+                ESP_LOGI(TAG, "INPUT double click -> clock %s", in_clock ? "close" : "open");
                 if (in_clock) clock_close();
                 else if (!in_setup) clock_open();
                 break;

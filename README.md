@@ -33,9 +33,10 @@ pinned and nothing is installed on the host.
 ## Controls
 
 Encoder: turn = browse stations (tunes 0.7 s after the knob stops), click =
-pause / play, long press = open / close setup (stations and Wi-Fi; a click
-also closes it). Left/right buttons (GPIO0/35) =
-previous/next station; a long press of either opens the clock (below). Volume is the amplifier's physical knob; the digital
+pause / play (acted on 0.35 s later, to tell it from a double click), double
+click = open the clock (below), long press = open / close setup (stations and
+Wi-Fi; a click also closes it). Left/right buttons (GPIO0/35) = previous/next
+station. Volume is the amplifier's physical knob; the digital
 volume stays at 100%.
 
 Screen (landscape, rotated 180°): station number and state with Wi-Fi bars,
@@ -43,7 +44,7 @@ station name, track title wrapped to 3 lines, stream format.
 
 ## Clock and weather
 
-Holding the left or right button opens a clock screen: big time, date, and the
+Double-clicking the knob opens a clock screen: big time, date, and the
 current weather (temperature, condition, today's high / low, wind). Any button
 leaves it and the radio resumes. Like setup, it stops playback, so the time
 (SNTP) and weather (Open-Meteo over plain http, refreshed every 10 minutes)
