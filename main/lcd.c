@@ -40,7 +40,7 @@ void lcd_set_orientation(int swap, int mx, int my, int gx, int gy) {
 }
 
 void lcd_backlight(int p) {
-    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, p * 1023 / 100);
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, p * p * 1023 / 10000);   // squared: eyes see dim steps better
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
 }
 

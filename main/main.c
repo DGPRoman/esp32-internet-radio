@@ -12,6 +12,7 @@
 #include "nvs_flash.h"
 #include "player.h"
 #include "stations.h"
+#include "theme.h"
 #include "ui.h"
 
 static const char *TAG = "app";
@@ -74,9 +75,11 @@ void app_main(void) {
         nvs_close(h);
     }
     stations_init();
+    theme_init();
     audio_out_init();
     audio_out_set_volume(100);   // volume is the amplifier's physical knob; keep full resolution
     ui_start();
+    theme_apply_brightness();
     encoder_start();
     player_start();
     net_start();

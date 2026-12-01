@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radio setup: colors</title>
+<style>
+:root{--bg:#111;--card:#1a1a1a;--card2:#222;--fg:#eee;--mut:#999;--acc:#ffb000;--ok:#3ecf8e;--bad:#f66;--line:#333}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:640px;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:12px 16px 40px}
+nav{display:flex;gap:8px;margin-bottom:8px}
+nav a{flex:1;text-align:center;padding:8px 4px;border-radius:6px;background:var(--card2);color:var(--fg);text-decoration:none}
+nav a.on{background:var(--acc);color:#111}
+h1{font-size:20px;margin:14px 0 6px;color:var(--acc)}
+h2{font-size:15px;color:var(--mut);margin:20px 0 6px}
+.note{color:var(--mut);font-size:13.5px}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--card2);color:var(--fg);border-radius:6px;padding:8px 12px}
+button.p{background:var(--acc);border-color:var(--acc);color:#111;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+.presets{display:flex;flex-wrap:wrap;gap:6px}
+.presets button{padding:6px 10px;font-size:14px}
+.row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
+.row label{flex:1}
+.row code{color:var(--mut);font-size:12.5px}
+input[type=color]{width:54px;height:34px;padding:0;border:1px solid var(--line);border-radius:6px;background:none}
+.acts{display:flex;gap:8px;margin-top:14px}
+.acts .p{flex:1}
+.done{margin:26px 0 4px;width:100%;padding:10px}
+/* mock of the 240x135 screen, drawn at 2x */
+.scr{filter:brightness(var(--bri,1));position:relative;width:240px;height:135px;transform:scale(1.3);transform-origin:0 0;overflow:hidden;font-family:"DejaVu Sans",Verdana,sans-serif;background:var(--c0);line-height:1}
+.wrap{width:312px;height:176px;margin:6px 0 4px}
+.scr span{position:absolute;white-space:nowrap}
+.bars{position:absolute;right:8px;top:2px;height:14px;width:24px}
+.bars i{position:absolute;bottom:0;width:4px;background:var(--c6)}
+.bars i.off{background:var(--c7)}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ok);color:#06140d;padding:6px 14px;border-radius:8px;font-size:13.5px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.bad{background:var(--bad);color:#fff}
+.two{display:flex;gap:12px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<nav><a href="/s">Stations</a><a href="/w">Wi-Fi</a><a href="/l">Location</a><a class="on" href="/c">Colors</a></nav>
+
+<h1>Screen colors</h1>
+<p class="note">Brightness applies at once. Pick a color for each element. The previews show roughly how the radio will look; "Apply" sends it to the radio's screen.</p>
+
+<div class="two" id="prev">
+  <div class="wrap"><div class="scr" id="s1">
+    <span style="left:0;top:0;font:bold 21px/1 'DejaVu Sans',sans-serif;color:var(--c1)">4/23</span>
+    <span style="left:62px;top:4px;font-size:13px;color:var(--c5)">playing</span>
+    <div class="bars"><i style="left:0;height:4px"></i><i style="left:6px;height:7px"></i><i style="left:12px;height:10px"></i><i class="off" style="left:18px;height:13px"></i></div>
+    <span style="left:0;top:25px;font:bold 22px/1 'DejaVu Sans',sans-serif;color:var(--c2)">Radio BOB!</span>
+    <span style="left:0;top:53px;font-size:17px;color:var(--c3)">Artist – Track title that<br>wraps over two lines</span>
+    <span style="left:0;top:118px;font-size:13px;color:var(--c5)">128 kbps · 44.1 kHz · stereo</span>
+  </div></div>
+  <div class="wrap"><div class="scr" id="s2">
+    <span style="left:0;right:0;top:0;text-align:center;font:bold 68px/1 'DejaVu Sans',sans-serif;color:var(--c8);letter-spacing:-1px">09<b style="color:var(--c9)">:</b>41</span>
+    <span style="left:0;right:0;top:62px;text-align:center;font-size:17px;color:var(--c5)">Tue, 1 Dec</span>
+    <span style="left:34px;top:88px;font:bold 22px/1 'DejaVu Sans',sans-serif;color:var(--c10)">-7°C</span>
+    <span style="left:106px;top:91px;font-size:17px;color:var(--c11)">Partly cloudy</span>
+    <span style="left:0;right:0;top:118px;text-align:center;font-size:13px;color:var(--c5)">-4° / -8°   wind 3 km/h</span>
+  </div></div>
+</div>
+
+<h2>Brightness</h2>
+<div class="row"><input type="range" id="bri" min="5" max="100" step="5" style="flex:1"><code id="brin"></code></div>
+
+<h2>Presets</h2>
+<div class="presets" id="presets"></div>
+
+<h2>Elements</h2>
+<div id="rows"><p class="note">Loading…</p></div>
+
+<div class="acts">
+  <button class="p" id="apply">Apply to the radio</button>
+  <button id="reset">Reset to default</button>
+</div>
+
+<form method="post" action="/close"><button class="p done">Done: close setup</button></form>
+<p class="note">Or press the knob on the radio. It goes back to playing.</p>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(t, bad){ const el=$('toast'); el.textContent=t; el.className=bad?'bad':''; el.style.opacity=1; clearTimeout(toast.t); toast.t=setTimeout(()=>el.style.opacity=0,2000); }
+
+// Order: background, station number, station name, track title, status, details,
+// wi-fi bars, bars unused, clock digits, colon, temperature, condition.
+const PRESETS = {
+  'Amber (default)': ['000000','EBEBEB','FFB000','EBEBEB','FFB000','82828C','EBEBEB','282830','EBEBEB','FFB000','FFB000','EBEBEB'],
+  'Green': ['000000','7CFF9B','2BD65C','D6FFE0','2BD65C','5E8F6C','7CFF9B','1B2B20','7CFF9B','2BD65C','2BD65C','D6FFE0'],
+  'Ice': ['000814','CFE8FF','4CC9F0','EAF6FF','4CC9F0','6B8CA8','CFE8FF','14202E','EAF6FF','4CC9F0','4CC9F0','CFE8FF'],
+  'Red night': ['000000','B01818','D02020','A01515','D02020','601010','B01818','200808','C01818','D02020','D02020','A01515'],
+  'Paper': ['F4F0E6','222222','B35A00','222222','B35A00','6A665C','222222','CFCABB','222222','B35A00','B35A00','222222'],
+  'White': ['000000','FFFFFF','FFFFFF','FFFFFF','FFFFFF','999999','FFFFFF','333333','FFFFFF','FFFFFF','FFFFFF','FFFFFF'],
+};
+let names = [];
+function showBri(){ const v=$('bri').value; $('brin').textContent=v+'%'; document.documentElement.style.setProperty('--bri', 0.35+0.65*v/100); }
+$('bri').oninput = showBri;
+$('bri').onchange = async () => { try{ await api({b:$('bri').value}); }catch(e){ toast('Failed: '+e.message, true); } };
+const inputs = () => [...document.querySelectorAll('#rows input')];
+function paint(){ inputs().forEach((el,i)=>{ document.documentElement.style.setProperty('--c'+i, el.value); el.parentNode.querySelector('code').textContent = el.value.toUpperCase(); }); }
+function fill(list){
+  $('rows').innerHTML = list.map((c,i)=>`<div class="row"><label for="c${i}">${esc(names[i])}</label><code></code><input type="color" id="c${i}" value="${esc(c)}"></div>`).join('');
+  inputs().forEach(el=>el.oninput = paint);
+  paint();
+}
+async function api(body){
+  const r = await fetch('/api/colors', body ? {method:'POST', body:new URLSearchParams(body)} : {});
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  return r.json();
+}
+async function load(){
+  try{ const d = await api(); names = d.names; fill(d.c); $('bri').value = d.b; showBri(); }
+  catch(e){ $('rows').innerHTML = '<p class="note">Could not reach the radio.</p>'; }
+}
+$('apply').onclick = async () => {
+  try{
+    const d = await api({c: inputs().map(el=>el.value.slice(1)).join(',')});
+    if(!d.ok) throw new Error('rejected');
+    toast('Applied');
+  }catch(e){ toast('Failed: '+e.message, true); }
+};
+$('reset').onclick = async () => {
+  try{ const d = await api({reset:1}); fill(d.c); toast('Back to default'); }catch(e){ toast('Failed: '+e.message, true); }
+};
+$('presets').innerHTML = Object.keys(PRESETS).map(n=>`<button data-n="${esc(n)}">${esc(n)}</button>`).join('');
+$('presets').onclick = e => {
+  const b = e.target.closest('button'); if(!b) return;
+  inputs().forEach((el,i)=>el.value = '#'+PRESETS[b.dataset.n][i].toLowerCase());
+  paint();
+};
+load();
+</script>
+</body>
+</html>

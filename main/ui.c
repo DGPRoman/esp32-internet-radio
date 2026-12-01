@@ -16,15 +16,21 @@
 #include "net.h"
 #include "player.h"
 #include "stations.h"
+#include "theme.h"
 
-#define BG RGB(0, 0, 0)
-#define C_DIM RGB(130, 130, 140)
-#define C_ACCENT RGB(255, 176, 0)
-#define C_TEXT RGB(235, 235, 235)
-#define C_BAR RGB(0, 150, 255)
-#define C_BAR_BG RGB(40, 40, 48)
-#define C_OK RGB(80, 200, 90)
-#define C_LOW RGB(230, 60, 50)
+// Colors come from the theme (setup page, "Colors" tab).
+#define BG theme(TH_BG)
+#define C_NUM theme(TH_NUM)
+#define C_NAME theme(TH_NAME)
+#define C_TITLE theme(TH_TITLE)
+#define C_STATE theme(TH_STATE)
+#define C_DETAIL theme(TH_DETAIL)
+#define C_BARS theme(TH_BARS)
+#define C_BARS_OFF theme(TH_BARS_OFF)
+#define C_CLOCK theme(TH_CLOCK)
+#define C_COLON theme(TH_COLON)
+#define C_TEMP theme(TH_TEMP)
+#define C_COND theme(TH_COND)
 
 #define TOP_H 23   // top bar height; the station name starts here
 
@@ -46,14 +52,14 @@ static void draw_top(int idx, player_state_t ps, int bars) {
     snprintf(num, sizeof num, "%d/%d", idx + 1, stations_count());
     int nw = lcd_text_width(&font_num, num, -1) + 10;
     int sy = font_num.ascent - font_small.ascent;
-    lcd_text(0, 0, nw, &font_num, num, C_TEXT, BG, ALIGN_LEFT);
+    lcd_text(0, 0, nw, &font_num, num, C_NUM, BG, ALIGN_LEFT);
     lcd_fill(0, font_num.height, nw, TOP_H - font_num.height, BG);
     lcd_fill(nw, 0, 208 - nw, sy, BG);
-    lcd_text(nw, sy, 208 - nw, &font_small, state, ps == PLAYER_PLAYING ? C_DIM : C_ACCENT, BG, ALIGN_LEFT);
+    lcd_text(nw, sy, 208 - nw, &font_small, state, ps == PLAYER_PLAYING ? C_DETAIL : C_STATE, BG, ALIGN_LEFT);
     lcd_fill(208, 0, 32, TOP_H, BG);
     for (int i = 0; i < 4; i++) {
         int h = 4 + i * 3;
-        lcd_fill(214 + i * 6, font_num.ascent - h, 4, h, i < bars ? C_TEXT : C_BAR_BG);
+        lcd_fill(214 + i * 6, font_num.ascent - h, 4, h, i < bars ? C_BARS : C_BARS_OFF);
     }
 }
 
@@ -87,7 +93,7 @@ static void draw_title(const char *t) {
             }
             strcat(buf, "…");
         }
-        lcd_text(0, y0 + ln * font_text.height, w, &font_text, buf, C_TEXT, BG, ALIGN_LEFT);
+        lcd_text(0, y0 + ln * font_text.height, w, &font_text, buf, C_TITLE, BG, ALIGN_LEFT);
     }
 }
 
@@ -95,19 +101,19 @@ static void draw_title(const char *t) {
 static void draw_setup(void) {
     char l[64];
     if (net_setup_ip()[0]) {   // on the home network: phone on the same Wi-Fi
-        lcd_text(0, 50, LCD_W, &font_text, "On a phone on this Wi-Fi:", C_TEXT, BG, ALIGN_LEFT);
+        lcd_text(0, 50, LCD_W, &font_text, "On a phone on this Wi-Fi:", C_TITLE, BG, ALIGN_LEFT);
         snprintf(l, sizeof l, "%s", net_setup_ip());
-        lcd_text(0, 50 + font_text.height, LCD_W, &font_text, l, C_ACCENT, BG, ALIGN_LEFT);
-        lcd_text(0, 50 + 2 * font_text.height, LCD_W, &font_text, "Press the knob when done", C_DIM, BG, ALIGN_LEFT);
-        lcd_text(0, 118, LCD_W, &font_small, "stations and Wi-Fi, playback paused", C_DIM, BG, ALIGN_LEFT);
+        lcd_text(0, 50 + font_text.height, LCD_W, &font_text, l, C_NAME, BG, ALIGN_LEFT);
+        lcd_text(0, 50 + 2 * font_text.height, LCD_W, &font_text, "Press the knob when done", C_DETAIL, BG, ALIGN_LEFT);
+        lcd_text(0, 118, LCD_W, &font_small, "stations and Wi-Fi, playback paused", C_DETAIL, BG, ALIGN_LEFT);
         return;
     }
     snprintf(l, sizeof l, "Wi-Fi: %s", net_setup_ssid());
-    lcd_text(0, 50, LCD_W, &font_text, l, C_TEXT, BG, ALIGN_LEFT);
+    lcd_text(0, 50, LCD_W, &font_text, l, C_TITLE, BG, ALIGN_LEFT);
     snprintf(l, sizeof l, "Password: %s", net_setup_pass());
-    lcd_text(0, 50 + font_text.height, LCD_W, &font_text, l, C_ACCENT, BG, ALIGN_LEFT);
-    lcd_text(0, 50 + 2 * font_text.height, LCD_W, &font_text, "Open 192.168.4.1", C_TEXT, BG, ALIGN_LEFT);
-    lcd_text(0, 118, LCD_W, &font_small, net_status_text(), C_DIM, BG, ALIGN_LEFT);
+    lcd_text(0, 50 + font_text.height, LCD_W, &font_text, l, C_NAME, BG, ALIGN_LEFT);
+    lcd_text(0, 50 + 2 * font_text.height, LCD_W, &font_text, "Open 192.168.4.1", C_TITLE, BG, ALIGN_LEFT);
+    lcd_text(0, 118, LCD_W, &font_small, net_status_text(), C_DETAIL, BG, ALIGN_LEFT);
 }
 
 // Clock mode, 240x135: time (cropped bold font, blinking colon), date, then the
@@ -133,14 +139,14 @@ static void draw_clock(bool full) {
     int min = ok ? t.tm_hour * 60 + t.tm_min : -1;
     if (min != last_min) {
         snprintf(s, sizeof s, ok ? "%02d" : "--", t.tm_hour);
-        lcd_text(x0, CK_Y, wd, &font_clock, s, C_TEXT, BG, ALIGN_LEFT);
+        lcd_text(x0, CK_Y, wd, &font_clock, s, C_CLOCK, BG, ALIGN_LEFT);
         snprintf(s, sizeof s, ok ? "%02d" : "--", t.tm_min);
-        lcd_text(x0 + wd + wc, CK_Y, wd, &font_clock, s, C_TEXT, BG, ALIGN_LEFT);
+        lcd_text(x0 + wd + wc, CK_Y, wd, &font_clock, s, C_CLOCK, BG, ALIGN_LEFT);
         last_min = min;
     }
     int colon = !ok || (t.tm_sec & 1);
     if (colon != last_colon) {
-        lcd_text(x0 + wd, CK_Y, wc, &font_clock, colon ? ":" : " ", C_ACCENT, BG, ALIGN_LEFT);
+        lcd_text(x0 + wd, CK_Y, wc, &font_clock, colon ? ":" : " ", C_COLON, BG, ALIGN_LEFT);
         last_colon = colon;
     }
     int day = ok ? t.tm_yday + 1000 * t.tm_year : -1;
@@ -151,7 +157,7 @@ static void draw_clock(bool full) {
             strftime(mon, sizeof mon, "%b", &t);
             snprintf(s, sizeof s, "%s, %d %s", wd3, t.tm_mday, mon);
         } else strlcpy(s, "Waiting for the network…", sizeof s);
-        lcd_text(0, CK_DATE_Y, LCD_W, &font_text, s, C_DIM, BG, ALIGN_CENTER);
+        lcd_text(0, CK_DATE_Y, LCD_W, &font_text, s, C_DETAIL, BG, ALIGN_CENTER);
         last_day = day;
     }
     if (clock_version() == last_ver) return;
@@ -160,12 +166,12 @@ static void draw_clock(bool full) {
     char place[41];
     lcd_fill(0, CK_WX_Y, LCD_W, LCD_H - CK_WX_Y, BG);
     if (!clock_location_get(NULL, NULL, place, sizeof place)) {
-        lcd_text(0, CK_WX_Y, LCD_W, &font_text, "No location set", C_ACCENT, BG, ALIGN_CENTER);
-        lcd_text(0, CK_LINE_Y, LCD_W, &font_small, "Hold the knob, then Location", C_DIM, BG, ALIGN_CENTER);
+        lcd_text(0, CK_WX_Y, LCD_W, &font_text, "No location set", C_STATE, BG, ALIGN_CENTER);
+        lcd_text(0, CK_LINE_Y, LCD_W, &font_small, "Hold the knob, then Location", C_DETAIL, BG, ALIGN_CENTER);
     } else if (!clock_weather(&w)) {
         const char *st = clock_status();
-        lcd_text(0, CK_WX_Y, LCD_W, &font_text, st[0] ? st : "Loading weather…", st[0] ? C_ACCENT : C_DIM, BG, ALIGN_CENTER);
-        lcd_text(0, CK_LINE_Y, LCD_W, &font_small, place, C_DIM, BG, ALIGN_CENTER);
+        lcd_text(0, CK_WX_Y, LCD_W, &font_text, st[0] ? st : "Loading weather…", st[0] ? C_STATE : C_DETAIL, BG, ALIGN_CENTER);
+        lcd_text(0, CK_LINE_Y, LCD_W, &font_small, place, C_DETAIL, BG, ALIGN_CENTER);
     } else {
         snprintf(s, sizeof s, "%d°C", w.temp);
         int tw = lcd_text_width(&font_big, s, -1);
@@ -173,17 +179,17 @@ static void draw_clock(bool full) {
         int cw = lcd_text_width(&font_text, cond, -1);
         int x = (LCD_W - tw - 10 - cw) / 2;
         if (x < 0) x = 0;
-        lcd_text(x, CK_WX_Y, tw, &font_big, s, C_ACCENT, BG, ALIGN_LEFT);
-        lcd_text(x + tw + 10, CK_WX_Y + 4, LCD_W - x - tw - 10, &font_text, cond, C_TEXT, BG, ALIGN_LEFT);
+        lcd_text(x, CK_WX_Y, tw, &font_big, s, C_TEMP, BG, ALIGN_LEFT);
+        lcd_text(x + tw + 10, CK_WX_Y + 4, LCD_W - x - tw - 10, &font_text, cond, C_COND, BG, ALIGN_LEFT);
         snprintf(s, sizeof s, "%d° / %d°   wind %d km/h", w.hi, w.lo, w.wind);
-        lcd_text(0, CK_LINE_Y, LCD_W, &font_small, s, C_DIM, BG, ALIGN_CENTER);
+        lcd_text(0, CK_LINE_Y, LCD_W, &font_small, s, C_DETAIL, BG, ALIGN_CENTER);
     }
 }
 
 static void draw_format(void) {
     char f[48];
     player_format(f, sizeof f);
-    lcd_text(0, 118, LCD_W, &font_small, f, C_DIM, BG, ALIGN_LEFT);
+    lcd_text(0, 118, LCD_W, &font_small, f, C_DETAIL, BG, ALIGN_LEFT);
 }
 
 static void ui_task(void *arg) {
@@ -232,7 +238,7 @@ static void ui_task(void *arg) {
         if (wm == NET_SETUP) {
             if (f) draw_setup();
             if (f || idx != last_idx) {
-                lcd_text(0, TOP_H, LCD_W, &font_big, name, C_ACCENT, BG, ALIGN_LEFT);
+                lcd_text(0, TOP_H, LCD_W, &font_big, name, C_NAME, BG, ALIGN_LEFT);
                 last_idx = idx;
             }
             vTaskDelay(pdMS_TO_TICKS(50));
@@ -241,7 +247,7 @@ static void ui_task(void *arg) {
         // Station: the configured name; the stream's own icy-name is shown under it
         // only while no track title is known.
         if (f || idx != last_idx) {
-            lcd_text(0, TOP_H, LCD_W, &font_big, name, C_ACCENT, BG, ALIGN_LEFT);
+            lcd_text(0, TOP_H, LCD_W, &font_big, name, C_NAME, BG, ALIGN_LEFT);
             last_idx = idx;
             last_chg = ~player_change_count();   // force title redraw
         }

@@ -15,6 +15,7 @@
 #include "clock.h"
 #include "net.h"
 #include "stations.h"
+#include "theme.h"
 
 static const char *TAG = "portal";
 static httpd_handle_t server;
@@ -116,8 +117,8 @@ static const char HEAD[] =
     "</style></head><body>";
 
 static void send_nav(httpd_req_t *r, bool stations_tab) {
-    httpd_resp_sendstr_chunk(r, stations_tab ? "<nav><a class=on href=/s>Stations</a><a href=/w>Wi-Fi</a><a href=/l>Location</a></nav>"
-                                             : "<nav><a href=/s>Stations</a><a class=on href=/w>Wi-Fi</a><a href=/l>Location</a></nav>");
+    httpd_resp_sendstr_chunk(r, stations_tab ? "<nav><a class=on href=/s>Stations</a><a href=/w>Wi-Fi</a><a href=/l>Location</a><a href=/c>Colors</a></nav>"
+                                             : "<nav><a href=/s>Stations</a><a class=on href=/w>Wi-Fi</a><a href=/l>Location</a><a href=/c>Colors</a></nav>");
 }
 
 static void send_close(httpd_req_t *r) {
@@ -221,6 +222,8 @@ extern const char catalog_js_start[] asm("_binary_catalog_js_start");
 extern const char catalog_js_end[] asm("_binary_catalog_js_end");
 extern const char location_html_start[] asm("_binary_location_html_start");
 extern const char location_html_end[] asm("_binary_location_html_end");
+extern const char colors_html_start[] asm("_binary_colors_html_start");
+extern const char colors_html_end[] asm("_binary_colors_html_end");
 
 static esp_err_t page_stations(httpd_req_t *r) {
     httpd_resp_set_type(r, "text/html; charset=utf-8");
@@ -353,6 +356,59 @@ static esp_err_t api_loc_set(httpd_req_t *r) {
     return send_loc(r, ok);
 }
 
+// ---- screen colors -----------------------------------------------------------------
+
+static esp_err_t page_colors(httpd_req_t *r) {
+    httpd_resp_set_type(r, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    return httpd_resp_send(r, colors_html_start, colors_html_end - colors_html_start - 1);
+}
+
+// {"ok":true,"c":["#000000",...],"names":["Background",...]}
+static esp_err_t send_colors(httpd_req_t *r, bool ok) {
+    char line[40];
+    httpd_resp_set_type(r, "application/json");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    snprintf(line, sizeof line, "{\"ok\":%s,\"b\":%d,\"c\":[", ok ? "true" : "false", theme_brightness());
+    httpd_resp_sendstr_chunk(r, line);
+    for (int i = 0; i < TH_COUNT; i++) {
+        snprintf(line, sizeof line, "%s\"#%06lx\"", i ? "," : "", (unsigned long)theme_rgb(i));
+        httpd_resp_sendstr_chunk(r, line);
+    }
+    httpd_resp_sendstr_chunk(r, "],\"names\":[");
+    for (int i = 0; i < TH_COUNT; i++) {
+        if (i) httpd_resp_sendstr_chunk(r, ",");
+        send_json_str(r, theme_label(i));
+    }
+    httpd_resp_sendstr_chunk(r, "]}");
+    return httpd_resp_sendstr_chunk(r, NULL);
+}
+
+static esp_err_t api_colors_get(httpd_req_t *r) { return send_colors(r, true); }
+
+// POST c=rrggbb,rrggbb,... (one per element, in order), reset=1 or b=<brightness %>
+static esp_err_t api_colors_set(httpd_req_t *r) {
+    char v[16 * TH_COUNT];   // commas arrive as %2C
+    bool ok = false;
+    if (read_body(r, body, sizeof body) >= 0) {
+        if (form_field(body, "b", v, sizeof v)) { theme_set_brightness(atoi(v)); ok = true; }
+        else if (form_field(body, "reset", v, sizeof v)) { theme_reset(); ok = true; }
+        else if (form_field(body, "c", v, sizeof v)) {
+            uint32_t c[TH_COUNT];
+            int n = 0;
+            for (char *p = v; *p && n < TH_COUNT;) {
+                char *e;
+                unsigned long x = strtoul(p, &e, 16);
+                if (e - p != 6) break;
+                c[n++] = (uint32_t)x;
+                p = *e == ',' ? e + 1 : e;
+            }
+            ok = n == TH_COUNT && theme_set_all(c);
+        }
+    }
+    return send_colors(r, ok);
+}
+
 // Setup on the AP is usually about Wi-Fi; on the home network about stations.
 static esp_err_t page_root(httpd_req_t *r) { return captive ? page_wifi(r) : page_stations(r); }
 
@@ -391,7 +447,7 @@ void portal_start(bool on_ap) {
     httpd_config_t c = HTTPD_DEFAULT_CONFIG();
     c.core_id = 0;
     c.stack_size = 6144;
-    c.max_uri_handlers = 16;
+    c.max_uri_handlers = 20;
     c.max_open_sockets = 4;
     c.lru_purge_enable = true;
     if (httpd_start(&server, &c) != ESP_OK) { ESP_LOGE(TAG, "httpd failed"); server = NULL; return; }
@@ -404,6 +460,9 @@ void portal_start(bool on_ap) {
         {.uri = "/l", .method = HTTP_GET, .handler = page_location},
         {.uri = "/api/loc", .method = HTTP_GET, .handler = api_loc_get},
         {.uri = "/api/loc", .method = HTTP_POST, .handler = api_loc_set},
+        {.uri = "/c", .method = HTTP_GET, .handler = page_colors},
+        {.uri = "/api/colors", .method = HTTP_GET, .handler = api_colors_get},
+        {.uri = "/api/colors", .method = HTTP_POST, .handler = api_colors_set},
         {.uri = "/api/add", .method = HTTP_POST, .handler = api_add},
         {.uri = "/api/edit", .method = HTTP_POST, .handler = api_edit},
         {.uri = "/connect", .method = HTTP_POST, .handler = post_connect},

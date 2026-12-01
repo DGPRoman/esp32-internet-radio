@@ -56,6 +56,14 @@ exact position to https pages, so this falls back to the place of the phone's
 internet address), a city search, or typed coordinates. Console: `clock`,
 `loc [lat lon [name]]`.
 
+## Colors
+
+The **Colors** tab of the setup pages sets a color for each of the 12 screen
+elements (background, station number and name, track title, status, details,
+Wi-Fi bars, clock digits / colon, temperature, condition), with a live preview,
+a few presets and a reset, plus the screen brightness (applied at once). They are stored in NVS (`/api/colors`) and the
+screen redraws when you press Apply.
+
 ## Setup from a phone
 
 A long press opens the setup pages; playback stops while they are open (the
