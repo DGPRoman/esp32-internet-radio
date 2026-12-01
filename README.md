@@ -45,8 +45,8 @@ station name, track title wrapped to 3 lines, stream format.
 ## Clock and weather
 
 Double-clicking the knob opens a clock screen: big time, date, and the
-current weather (temperature, condition, today's high / low, wind). Any button
-leaves it and the radio resumes. Like setup, it stops playback, so the time
+current weather (temperature, condition, today's high / low, wind). Turning
+the knob there sets the screen brightness; any click leaves and the radio resumes. Like setup, it stops playback, so the time
 (SNTP) and weather (Open-Meteo over plain http, refreshed every 10 minutes)
 are fetched by a small task that exists only while the clock is open and
 costs no RAM while the radio plays. The time zone, including daylight saving,

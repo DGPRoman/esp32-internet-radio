@@ -58,6 +58,7 @@ static void save_settings(void) {
     nvs_set_i32(h, "station", cur_station);
     nvs_commit(h);
     nvs_close(h);
+    theme_save_brightness();
     ESP_LOGD(TAG, "settings saved");
 }
 
@@ -98,6 +99,12 @@ void app_main(void) {
         if (encoder_next_event(&ev, 500)) {
             switch (ev.kind) {
             case INPUT_ROTATE:
+                if (in_clock) {   // clock: the knob sets the screen brightness
+                    int b = theme_adjust_brightness(ev.steps * 5);
+                    dirty_since = esp_timer_get_time();
+                    ESP_LOGI(TAG, "INPUT rotate %+ld -> brightness %d%%", (long)ev.steps, b);
+                    break;
+                }
                 // Browse: show the next station at once, tune when the knob rests.
                 cur_station = wrap(cur_station + ev.steps);
                 station_get(cur_station, NULL, 0, cur_url, sizeof cur_url);

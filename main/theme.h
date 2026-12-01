@@ -20,3 +20,6 @@ void theme_reset(void);                          // back to the defaults
 int theme_brightness(void);
 void theme_set_brightness(int percent);   // saves and applies at once
 void theme_apply_brightness(void);        // after the LCD is up
+int theme_adjust_brightness(int delta);   // from the knob: applies now, saved by theme_save_brightness
+void theme_save_brightness(void);         // no flash write if unchanged
+int64_t theme_brightness_changed_at(void); // esp_timer time of the last knob change, 0 if none

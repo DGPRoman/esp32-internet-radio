@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "lcd.h"
 #include "nvs.h"
 #include "ui.h"
@@ -26,7 +27,8 @@ static const struct { const char *label; uint32_t def; } slots[TH_COUNT] = {
 
 static uint32_t rgb[TH_COUNT];
 static uint16_t c565[TH_COUNT];
-static int bright = 80;
+static int bright = 80, saved_bright = 80;
+static int64_t adj_at;
 
 static void apply(void) {
     for (int i = 0; i < TH_COUNT; i++)
@@ -54,7 +56,7 @@ void theme_init(void) {
             }
         }
         int32_t b;
-        if (nvs_get_i32(h, "bright", &b) == ESP_OK && b >= 5 && b <= 100) bright = b;
+        if (nvs_get_i32(h, "bright", &b) == ESP_OK && b >= 5 && b <= 100) bright = saved_bright = b;
         nvs_close(h);
     }
     apply();
@@ -68,11 +70,28 @@ void theme_set_brightness(int p) {
     if (p > 100) p = 100;
     bright = p;
     lcd_backlight(p);
+    saved_bright = -1;
+    theme_save_brightness();
+}
+
+int theme_adjust_brightness(int delta) {
+    int p = bright + delta;
+    bright = p < 5 ? 5 : p > 100 ? 100 : p;
+    lcd_backlight(bright);
+    adj_at = esp_timer_get_time();
+    return bright;
+}
+
+int64_t theme_brightness_changed_at(void) { return adj_at; }
+
+void theme_save_brightness(void) {
+    if (bright == saved_bright) return;
     nvs_handle_t h;
     if (nvs_open("radio", NVS_READWRITE, &h) != ESP_OK) return;
-    nvs_set_i32(h, "bright", p);
+    nvs_set_i32(h, "bright", bright);
     nvs_commit(h);
     nvs_close(h);
+    saved_bright = bright;
 }
 
 bool theme_set_all(const uint32_t in[TH_COUNT]) {

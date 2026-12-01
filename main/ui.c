@@ -12,6 +12,7 @@
 #include "clock.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_timer.h"
 #include "lcd.h"
 #include "net.h"
 #include "player.h"
@@ -124,14 +125,14 @@ static void draw_setup(void) {
 #define CK_LINE_Y 116   // high / low / wind
 
 static void draw_clock(bool full) {
-    static int last_min, last_colon, last_day;
+    static int last_min, last_colon, last_day, shown_b = -1;
     static uint32_t last_ver;
     char s[48];
     struct tm t;
     bool ok = clock_now(&t);
     if (full) {
         lcd_fill(0, 0, LCD_W, LCD_H, BG);
-        last_min = last_colon = last_day = -2;
+        last_min = last_colon = last_day = shown_b = -2;
         last_ver = ~clock_version();
     }
     int wd = lcd_text_width(&font_clock, "00", -1), wc = lcd_text_width(&font_clock, ":", -1);
@@ -149,8 +150,19 @@ static void draw_clock(bool full) {
         lcd_text(x0 + wd, CK_Y, wc, &font_clock, colon ? ":" : " ", C_COLON, BG, ALIGN_LEFT);
         last_colon = colon;
     }
+    // Turning the knob here sets the brightness: show it in the date line for a moment.
+    int64_t adj = theme_brightness_changed_at();
+    bool show_b = adj && esp_timer_get_time() - adj < 1500000;
+    if (show_b) {
+        if (theme_brightness() != shown_b) {
+            shown_b = theme_brightness();
+            snprintf(s, sizeof s, "Brightness %d%%", shown_b);
+            lcd_text(0, CK_DATE_Y, LCD_W, &font_text, s, C_STATE, BG, ALIGN_CENTER);
+        }
+        last_day = -2;   // date comes back once this times out
+    } else shown_b = -1;
     int day = ok ? t.tm_yday + 1000 * t.tm_year : -1;
-    if (day != last_day) {
+    if (!show_b && day != last_day) {
         if (ok) {
             char wd3[8], mon[8];
             strftime(wd3, sizeof wd3, "%a", &t);
