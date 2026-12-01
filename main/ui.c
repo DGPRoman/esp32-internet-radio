@@ -1,6 +1,6 @@
 // Screen layout, landscape 240x135:
-//   0..16    top bar: "3/6", state, Wi-Fi bars
-//   19..45   station name (bold)
+//   0..22    top bar: big "3/6", state, Wi-Fi bars
+//   23..49   station name (bold)
 //   50..112  track title, word-wrapped to 3 lines
 //   118..134 stream format
 // Redraws only the parts whose data changed; polled every 50 ms.
@@ -24,6 +24,8 @@
 #define C_OK RGB(80, 200, 90)
 #define C_LOW RGB(230, 60, 50)
 
+#define TOP_H 23   // top bar height; the station name starts here
+
 static volatile bool force = true;
 void ui_redraw(void) { force = true; }
 
@@ -32,18 +34,24 @@ static int rssi_bars(int rssi) {
 }
 
 static void draw_top(int idx, player_state_t ps, int bars) {
-    char left[32];
+    char num[24];
     static const char *names[] = {"stopped", "connecting…", "buffering…", "playing"};
     const char *state = net_mode() == NET_SETUP ? "setup"
                       : app_paused() ? "paused"
                       : net_mode() == NET_CONNECTING && ps != PLAYER_PLAYING ? "finding Wi-Fi…"
                       : names[ps];
-    snprintf(left, sizeof left, "%d/%d  %s", idx + 1, stations_count(), state);
-    lcd_text(0, 0, 208, &font_small, left, ps == PLAYER_PLAYING ? C_DIM : C_ACCENT, BG, ALIGN_LEFT);
-    lcd_fill(208, 0, 32, font_small.height, BG);
+    // Number in the cropped digit font; the state sits on the same baseline.
+    snprintf(num, sizeof num, "%d/%d", idx + 1, stations_count());
+    int nw = lcd_text_width(&font_num, num, -1) + 10;
+    int sy = font_num.ascent - font_small.ascent;
+    lcd_text(0, 0, nw, &font_num, num, C_TEXT, BG, ALIGN_LEFT);
+    lcd_fill(0, font_num.height, nw, TOP_H - font_num.height, BG);
+    lcd_fill(nw, 0, 208 - nw, sy, BG);
+    lcd_text(nw, sy, 208 - nw, &font_small, state, ps == PLAYER_PLAYING ? C_DIM : C_ACCENT, BG, ALIGN_LEFT);
+    lcd_fill(208, 0, 32, TOP_H, BG);
     for (int i = 0; i < 4; i++) {
         int h = 4 + i * 3;
-        lcd_fill(214 + i * 6, 14 - h, 4, h, i < bars ? C_TEXT : C_BAR_BG);
+        lcd_fill(214 + i * 6, font_num.ascent - h, 4, h, i < bars ? C_TEXT : C_BAR_BG);
     }
 }
 
@@ -144,7 +152,7 @@ static void ui_task(void *arg) {
         if (wm == NET_SETUP) {
             if (f) draw_setup();
             if (f || idx != last_idx) {
-                lcd_text(0, 19, LCD_W, &font_big, name, C_ACCENT, BG, ALIGN_LEFT);
+                lcd_text(0, TOP_H, LCD_W, &font_big, name, C_ACCENT, BG, ALIGN_LEFT);
                 last_idx = idx;
             }
             vTaskDelay(pdMS_TO_TICKS(50));
@@ -153,7 +161,7 @@ static void ui_task(void *arg) {
         // Station: the configured name; the stream's own icy-name is shown under it
         // only while no track title is known.
         if (f || idx != last_idx) {
-            lcd_text(0, 19, LCD_W, &font_big, name, C_ACCENT, BG, ALIGN_LEFT);
+            lcd_text(0, TOP_H, LCD_W, &font_big, name, C_ACCENT, BG, ALIGN_LEFT);
             last_idx = idx;
             last_chg = ~player_change_count();   // force title redraw
         }

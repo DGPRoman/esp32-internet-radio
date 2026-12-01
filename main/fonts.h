@@ -8,3 +8,4 @@ typedef struct { uint8_t height; uint8_t ascent; uint16_t count; const glyph_t *
 extern const font_t font_small;   // DejaVuSans.ttf 13px, line 17px
 extern const font_t font_text;   // DejaVuSans.ttf 17px, line 21px
 extern const font_t font_big;   // DejaVuSans-Bold.ttf 22px, line 27px
+extern const font_t font_num;   // DejaVuSans-Bold.ttf 26px, line 21px
