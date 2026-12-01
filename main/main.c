@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "app.h"
+#include "clock.h"
 #include "audio_out.h"
 #include "encoder.h"
 #include "esp_heap_caps.h"
@@ -85,7 +86,7 @@ void app_main(void) {
     station_get(cur_station, NULL, 0, cur_url, sizeof cur_url);
     play_station = cur_station;
     bool started = false;   // first tune waits for the network (again after setup)
-    bool in_setup = false;
+    bool in_setup = false, in_clock = false;
     uint32_t st_ver = stations_version();
     dirty_since = 0;
 
@@ -97,31 +98,49 @@ void app_main(void) {
                 // Browse: show the next station at once, tune when the knob rests.
                 cur_station = wrap(cur_station + ev.steps);
                 station_get(cur_station, NULL, 0, cur_url, sizeof cur_url);
-                if (!in_setup) tune_at = esp_timer_get_time() + 700000;
+                if (!in_setup && !in_clock) tune_at = esp_timer_get_time() + 700000;
                 ESP_LOGI(TAG, "INPUT rotate %+ld -> browse %d", (long)ev.steps, cur_station);
                 break;
             case INPUT_CLICK:
-                ESP_LOGI(TAG, "INPUT click -> %s", in_setup ? "close setup" : paused ? "play" : "pause");
-                if (in_setup) net_setup_close();
+                ESP_LOGI(TAG, "INPUT click -> %s", in_setup ? "close setup" : in_clock ? "close clock" : paused ? "play" : "pause");
+                if (in_clock) clock_close();
+                else if (in_setup) net_setup_close();
                 else if (tune_at || paused) app_select_station(cur_station);
                 else { paused = true; player_stop(); }
                 break;
             case INPUT_RIGHT:
             case INPUT_LEFT:
                 ESP_LOGI(TAG, "INPUT %s", ev.kind == INPUT_RIGHT ? "right" : "left");
-                if (in_setup) {
+                if (in_clock) clock_close();
+                else if (in_setup) {
                     cur_station = wrap(cur_station + (ev.kind == INPUT_RIGHT ? 1 : -1));
                     station_get(cur_station, NULL, 0, cur_url, sizeof cur_url);
                 }
                 else app_select_station(cur_station + (ev.kind == INPUT_RIGHT ? 1 : -1));
                 break;
+            case INPUT_CLOCK:
+                // Long press of a side button: clock and weather, or back to the radio.
+                ESP_LOGI(TAG, "INPUT side long-press -> clock %s", in_clock ? "close" : "open");
+                if (in_clock) clock_close();
+                else if (!in_setup) clock_open();
+                break;
             case INPUT_LONG:
                 // Long press: open the Wi-Fi setup access point, or close it again.
+                if (in_clock) clock_close();
                 ESP_LOGI(TAG, "INPUT long-press -> setup %s", net_mode() == NET_SETUP ? "close" : "open");
                 if (net_mode() == NET_SETUP) net_setup_close();
                 else net_setup_open();
                 break;
             }
+        }
+        // Clock mode: like setup, the stream stops; it tunes again on leaving.
+        bool clk = clock_active();
+        if (clk != in_clock) {
+            in_clock = clk;
+            tune_at = 0;
+            if (clk) player_stop();
+            else started = false;
+            ESP_LOGI(TAG, "clock %s", clk ? "open, playback stopped" : "closed");
         }
         // Setup (Wi-Fi and stations from a phone): stop the stream, its buffers
         // are what the web server needs; tune again once setup closes.
@@ -144,7 +163,7 @@ void app_main(void) {
             play_station = cur_station;
             dirty_since = esp_timer_get_time();
         }
-        if (!started && !in_setup && net_wait_connected(0)) {
+        if (!started && !in_setup && !in_clock && net_wait_connected(0)) {
             started = true;
             if (!paused && player_state() != PLAYER_PLAYING) app_select_station(cur_station);
         }

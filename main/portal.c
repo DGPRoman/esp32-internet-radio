@@ -12,6 +12,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
+#include "clock.h"
 #include "net.h"
 #include "stations.h"
 
@@ -115,8 +116,8 @@ static const char HEAD[] =
     "</style></head><body>";
 
 static void send_nav(httpd_req_t *r, bool stations_tab) {
-    httpd_resp_sendstr_chunk(r, stations_tab ? "<nav><a class=on href=/s>Stations</a><a href=/w>Wi-Fi</a></nav>"
-                                             : "<nav><a href=/s>Stations</a><a class=on href=/w>Wi-Fi</a></nav>");
+    httpd_resp_sendstr_chunk(r, stations_tab ? "<nav><a class=on href=/s>Stations</a><a href=/w>Wi-Fi</a><a href=/l>Location</a></nav>"
+                                             : "<nav><a href=/s>Stations</a><a class=on href=/w>Wi-Fi</a><a href=/l>Location</a></nav>");
 }
 
 static void send_close(httpd_req_t *r) {
@@ -218,6 +219,8 @@ extern const char stations_html_start[] asm("_binary_stations_html_start");
 extern const char stations_html_end[] asm("_binary_stations_html_end");
 extern const char catalog_js_start[] asm("_binary_catalog_js_start");
 extern const char catalog_js_end[] asm("_binary_catalog_js_end");
+extern const char location_html_start[] asm("_binary_location_html_start");
+extern const char location_html_end[] asm("_binary_location_html_end");
 
 static esp_err_t page_stations(httpd_req_t *r) {
     httpd_resp_set_type(r, "text/html; charset=utf-8");
@@ -311,6 +314,45 @@ static esp_err_t api_edit(httpd_req_t *r) {
     return send_list(r, ok);
 }
 
+// ---- weather location --------------------------------------------------------------
+
+static esp_err_t page_location(httpd_req_t *r) {
+    httpd_resp_set_type(r, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    return httpd_resp_send(r, location_html_start, location_html_end - location_html_start - 1);
+}
+
+// {"ok":true,"ap":false,"set":true,"lat":50.45,"lon":30.52,"name":"Kyiv"}
+static esp_err_t send_loc(httpd_req_t *r, bool ok) {
+    double lat = 0, lon = 0;
+    char name[STATION_NAME_LEN], line[96];
+    bool set = clock_location_get(&lat, &lon, name, sizeof name);
+    httpd_resp_set_type(r, "application/json");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    snprintf(line, sizeof line, "{\"ok\":%s,\"ap\":%s,\"set\":%s,\"lat\":%.4f,\"lon\":%.4f,\"name\":",
+             ok ? "true" : "false", captive ? "true" : "false", set ? "true" : "false", lat, lon);
+    httpd_resp_sendstr_chunk(r, line);
+    send_json_str(r, name);
+    httpd_resp_sendstr_chunk(r, "}");
+    return httpd_resp_sendstr_chunk(r, NULL);
+}
+
+static esp_err_t api_loc_get(httpd_req_t *r) { return send_loc(r, true); }
+
+static esp_err_t api_loc_set(httpd_req_t *r) {
+    char lat[24], lon[24], name[3 * STATION_NAME_LEN];
+    bool ok = false;
+    if (read_body(r, body, sizeof body) >= 0 && form_field(body, "lat", lat, sizeof lat) &&
+        form_field(body, "lon", lon, sizeof lon)) {
+        form_field(body, "name", name, sizeof name);
+        for (char *p = name; *p; p++) if (*p == '\t' || *p == '\r' || *p == '\n') *p = ' ';
+        trim(name);
+        utf8_fit(name, STATION_NAME_LEN);
+        ok = clock_location_set(atof(lat), atof(lon), name);
+    }
+    return send_loc(r, ok);
+}
+
 // Setup on the AP is usually about Wi-Fi; on the home network about stations.
 static esp_err_t page_root(httpd_req_t *r) { return captive ? page_wifi(r) : page_stations(r); }
 
@@ -349,7 +391,7 @@ void portal_start(bool on_ap) {
     httpd_config_t c = HTTPD_DEFAULT_CONFIG();
     c.core_id = 0;
     c.stack_size = 6144;
-    c.max_uri_handlers = 12;
+    c.max_uri_handlers = 16;
     c.max_open_sockets = 4;
     c.lru_purge_enable = true;
     if (httpd_start(&server, &c) != ESP_OK) { ESP_LOGE(TAG, "httpd failed"); server = NULL; return; }
@@ -359,6 +401,9 @@ void portal_start(bool on_ap) {
         {.uri = "/s", .method = HTTP_GET, .handler = page_stations},
         {.uri = "/catalog.js", .method = HTTP_GET, .handler = page_catalog},
         {.uri = "/api/stations", .method = HTTP_GET, .handler = api_stations},
+        {.uri = "/l", .method = HTTP_GET, .handler = page_location},
+        {.uri = "/api/loc", .method = HTTP_GET, .handler = api_loc_get},
+        {.uri = "/api/loc", .method = HTTP_POST, .handler = api_loc_set},
         {.uri = "/api/add", .method = HTTP_POST, .handler = api_add},
         {.uri = "/api/edit", .method = HTTP_POST, .handler = api_edit},
         {.uri = "/connect", .method = HTTP_POST, .handler = post_connect},

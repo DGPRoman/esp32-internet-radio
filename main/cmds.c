@@ -11,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "net.h"
+#include "clock.h"
 #include "player.h"
 #include "stations.h"
 #include "lcd.h"
@@ -34,6 +35,25 @@ static int c_wifi(int argc, char **argv) {
     }
     if (!strcmp(argv[1], "forget") && argc > 2) { net_forget(argv[2]); return 0; }
     net_connect_new(argv[1], argc > 2 ? argv[2] : "");
+    return 0;
+}
+static int c_clock(int argc, char **argv) {
+    if (net_mode() == NET_SETUP) return 0;
+    if (clock_active()) clock_close(); else clock_open();
+    return 0;
+}
+static int c_loc(int argc, char **argv) {
+    double lat, lon;
+    char name[41];
+    if (argc >= 3) {
+        printf(clock_location_set(atof(argv[1]), atof(argv[2]), argc > 3 ? argv[3] : "") ? "ok\n" : "out of range\n");
+    } else {
+        struct tm t;
+        if (clock_location_get(&lat, &lon, name, sizeof name)) printf("%.4f %.4f %s\n", lat, lon, name);
+        else printf("not set\n");
+        if (clock_now(&t)) printf("%04d-%02d-%02d %02d:%02d:%02d\n", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec);
+        else printf("time not synced\n");
+    }
     return 0;
 }
 static int c_play(int argc, char **argv) {
@@ -111,6 +131,8 @@ void cmds_start(void) {
     ESP_ERROR_CHECK(esp_console_new_repl_uart(&uc, &rc, &repl));
     const esp_console_cmd_t cmds[] = {
         {.command = "wifi", .help = "wifi [list|scan|setup|close|forget <ssid>|<ssid> <password>]", .func = c_wifi},
+        {.command = "clock", .help = "toggle clock and weather mode", .func = c_clock},
+        {.command = "loc", .help = "loc [lat lon [name]]: weather location", .func = c_loc},
         {.command = "play", .help = "play [index|url]", .func = c_play},
         {.command = "stop", .help = "stop playback", .func = c_stop},
         {.command = "vol", .help = "vol [0-100]", .func = c_vol},

@@ -35,11 +35,25 @@ pinned and nothing is installed on the host.
 Encoder: turn = browse stations (tunes 0.7 s after the knob stops), click =
 pause / play, long press = open / close setup (stations and Wi-Fi; a click
 also closes it). Left/right buttons (GPIO0/35) =
-previous/next station. Volume is the amplifier's physical knob; the digital
+previous/next station; a long press of either opens the clock (below). Volume is the amplifier's physical knob; the digital
 volume stays at 100%.
 
 Screen (landscape, rotated 180°): station number and state with Wi-Fi bars,
 station name, track title wrapped to 3 lines, stream format.
+
+## Clock and weather
+
+Holding the left or right button opens a clock screen: big time, date, and the
+current weather (temperature, condition, today's high / low, wind). Any button
+leaves it and the radio resumes. Like setup, it stops playback, so the time
+(SNTP) and weather (Open-Meteo over plain http, refreshed every 10 minutes)
+are fetched by a small task that exists only while the clock is open and
+costs no RAM while the radio plays. The time zone, including daylight saving,
+comes from the weather reply and is remembered. The place is set on the
+**Location** tab of the setup pages: "Use my location" (browsers only give the
+exact position to https pages, so this falls back to the place of the phone's
+internet address), a city search, or typed coordinates. Console: `clock`,
+`loc [lat lon [name]]`.
 
 ## Setup from a phone
 
@@ -57,7 +71,7 @@ web server needs the stream's memory) and resumes when setup closes.
 
 The page and the catalog are static files in `web/`, embedded in the firmware
 (flash, not RAM); the page edits the list through a small JSON API
-(`/api/stations`, `/api/add`, `/api/edit`). Stations live in their own small NVS partition (`stations`, 64 KB) and are read
+(`/api/stations`, `/api/add`, `/api/edit`, `/api/loc`). Stations live in their own small NVS partition (`stations`, 64 KB) and are read
 one at a time, so the list costs no RAM while playing. The first boot seeds 6
 default stations.
 

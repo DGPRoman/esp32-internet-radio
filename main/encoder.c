@@ -33,13 +33,13 @@ static void post(input_kind_t k, int32_t steps) {
 typedef struct { int pin; int64_t down_at; bool down; bool long_sent; int stable; int last; int64_t changed; } button_t;
 
 // Returns kind to post, or -1. Debounce: level must hold 20 ms.
-static int button_poll(button_t *b, int64_t now, input_kind_t click) {
+static int button_poll(button_t *b, int64_t now, input_kind_t click, input_kind_t held) {
     int v = gpio_get_level(b->pin);
     if (v != b->last) { b->last = v; b->changed = now; }
     if (v == b->stable || now - b->changed < 20000) {
-        if (b->down && !b->long_sent && click == INPUT_CLICK && now - b->down_at > 700000) {
+        if (b->down && !b->long_sent && now - b->down_at > 700000) {
             b->long_sent = true;
-            return INPUT_LONG;
+            return held;
         }
         return -1;
     }
@@ -57,6 +57,7 @@ static void encoder_task(void *arg) {
         {.pin = PIN_BTN_RIGHT, .stable = 1, .last = 1},
     };
     const input_kind_t kinds[3] = {INPUT_CLICK, INPUT_LEFT, INPUT_RIGHT};
+    const input_kind_t held[3] = {INPUT_LONG, INPUT_CLOCK, INPUT_CLOCK};   // long press: setup / clock
     int32_t consumed = 0;
     for (;;) {
         int32_t raw = encoder_raw_count();
@@ -68,7 +69,7 @@ static void encoder_task(void *arg) {
         }
         int64_t now = esp_timer_get_time();
         for (int i = 0; i < 3; i++) {
-            int k = button_poll(&btns[i], now, kinds[i]);
+            int k = button_poll(&btns[i], now, kinds[i], held[i]);
             if (k >= 0) post((input_kind_t)k, 0);
         }
         vTaskDelay(pdMS_TO_TICKS(5));

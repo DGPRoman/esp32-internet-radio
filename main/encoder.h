@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-typedef enum { INPUT_ROTATE, INPUT_CLICK, INPUT_LONG, INPUT_LEFT, INPUT_RIGHT } input_kind_t;
+typedef enum { INPUT_ROTATE, INPUT_CLICK, INPUT_LONG, INPUT_LEFT, INPUT_RIGHT, INPUT_CLOCK } input_kind_t;
 typedef struct { input_kind_t kind; int32_t steps; } input_event_t;
 
 void encoder_start(void);

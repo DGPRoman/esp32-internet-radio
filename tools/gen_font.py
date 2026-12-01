@@ -16,6 +16,7 @@ FONTS = [  # c name, file, pixel size
     ("font_text", DEJAVU + "DejaVuSans.ttf", 17),
     ("font_big", DEJAVU + "DejaVuSans-Bold.ttf", 22),
     ("font_num", DEJAVU + "DejaVuSans-Bold.ttf", 26, "0123456789/ "),   # station number, cropped
+    ("font_clock", DEJAVU + "DejaVuSans-Bold.ttf", 68, "0123456789:- "),   # clock face, cropped
 ]
 CHARS = (list(range(0x20, 0x7F)) + list(range(0xA0, 0x100)) + list(range(0x400, 0x460)) +
          [0x490, 0x491, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026])

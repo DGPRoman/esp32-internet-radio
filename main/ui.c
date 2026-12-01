@@ -3,11 +3,13 @@
 //   23..49   station name (bold)
 //   50..112  track title, word-wrapped to 3 lines
 //   118..134 stream format
+// Clock mode has its own layout, see draw_clock.
 // Redraws only the parts whose data changed; polled every 50 ms.
 #include "ui.h"
 #include <stdio.h>
 #include <string.h>
 #include "app.h"
+#include "clock.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lcd.h"
@@ -108,6 +110,76 @@ static void draw_setup(void) {
     lcd_text(0, 118, LCD_W, &font_small, net_status_text(), C_DIM, BG, ALIGN_LEFT);
 }
 
+// Clock mode, 240x135: time (cropped bold font, blinking colon), date, then the
+// weather. Each part is redrawn only when its text changes.
+#define CK_Y 2          // time
+#define CK_DATE_Y 58
+#define CK_WX_Y 84      // temperature + condition
+#define CK_LINE_Y 116   // high / low / wind
+
+static void draw_clock(bool full) {
+    static int last_min, last_colon, last_day;
+    static uint32_t last_ver;
+    char s[48];
+    struct tm t;
+    bool ok = clock_now(&t);
+    if (full) {
+        lcd_fill(0, 0, LCD_W, LCD_H, BG);
+        last_min = last_colon = last_day = -2;
+        last_ver = ~clock_version();
+    }
+    int wd = lcd_text_width(&font_clock, "00", -1), wc = lcd_text_width(&font_clock, ":", -1);
+    int x0 = (LCD_W - 2 * wd - wc) / 2;
+    int min = ok ? t.tm_hour * 60 + t.tm_min : -1;
+    if (min != last_min) {
+        snprintf(s, sizeof s, ok ? "%02d" : "--", t.tm_hour);
+        lcd_text(x0, CK_Y, wd, &font_clock, s, C_TEXT, BG, ALIGN_LEFT);
+        snprintf(s, sizeof s, ok ? "%02d" : "--", t.tm_min);
+        lcd_text(x0 + wd + wc, CK_Y, wd, &font_clock, s, C_TEXT, BG, ALIGN_LEFT);
+        last_min = min;
+    }
+    int colon = !ok || (t.tm_sec & 1);
+    if (colon != last_colon) {
+        lcd_text(x0 + wd, CK_Y, wc, &font_clock, colon ? ":" : " ", C_ACCENT, BG, ALIGN_LEFT);
+        last_colon = colon;
+    }
+    int day = ok ? t.tm_yday + 1000 * t.tm_year : -1;
+    if (day != last_day) {
+        if (ok) {
+            char wd3[8], mon[8];
+            strftime(wd3, sizeof wd3, "%a", &t);
+            strftime(mon, sizeof mon, "%b", &t);
+            snprintf(s, sizeof s, "%s, %d %s", wd3, t.tm_mday, mon);
+        } else strlcpy(s, "Waiting for the network…", sizeof s);
+        lcd_text(0, CK_DATE_Y, LCD_W, &font_text, s, C_DIM, BG, ALIGN_CENTER);
+        last_day = day;
+    }
+    if (clock_version() == last_ver) return;
+    last_ver = clock_version();
+    weather_t w;
+    char place[41];
+    lcd_fill(0, CK_WX_Y, LCD_W, LCD_H - CK_WX_Y, BG);
+    if (!clock_location_get(NULL, NULL, place, sizeof place)) {
+        lcd_text(0, CK_WX_Y, LCD_W, &font_text, "No location set", C_ACCENT, BG, ALIGN_CENTER);
+        lcd_text(0, CK_LINE_Y, LCD_W, &font_small, "Hold the knob, then Location", C_DIM, BG, ALIGN_CENTER);
+    } else if (!clock_weather(&w)) {
+        const char *st = clock_status();
+        lcd_text(0, CK_WX_Y, LCD_W, &font_text, st[0] ? st : "Loading weather…", st[0] ? C_ACCENT : C_DIM, BG, ALIGN_CENTER);
+        lcd_text(0, CK_LINE_Y, LCD_W, &font_small, place, C_DIM, BG, ALIGN_CENTER);
+    } else {
+        snprintf(s, sizeof s, "%d°C", w.temp);
+        int tw = lcd_text_width(&font_big, s, -1);
+        const char *cond = clock_condition(w.code);
+        int cw = lcd_text_width(&font_text, cond, -1);
+        int x = (LCD_W - tw - 10 - cw) / 2;
+        if (x < 0) x = 0;
+        lcd_text(x, CK_WX_Y, tw, &font_big, s, C_ACCENT, BG, ALIGN_LEFT);
+        lcd_text(x + tw + 10, CK_WX_Y + 4, LCD_W - x - tw - 10, &font_text, cond, C_TEXT, BG, ALIGN_LEFT);
+        snprintf(s, sizeof s, "%d° / %d°   wind %d km/h", w.hi, w.lo, w.wind);
+        lcd_text(0, CK_LINE_Y, LCD_W, &font_small, s, C_DIM, BG, ALIGN_CENTER);
+    }
+}
+
 static void draw_format(void) {
     char f[48];
     player_format(f, sizeof f);
@@ -123,9 +195,17 @@ static void ui_task(void *arg) {
     int tick = 0, bars = 0;
     char name[STATION_NAME_LEN] = "";
     uint32_t last_ver = ~0u;
+    bool was_clock = false;
     for (;;) {
         bool f = force;
         force = false;
+        if (clock_active()) {
+            draw_clock(f || !was_clock);
+            was_clock = true;
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+        if (was_clock) { was_clock = false; force = true; continue; }   // back to the radio: redraw it all
         if (f) lcd_fill(0, 0, LCD_W, LCD_H, BG);
         int idx = app_station();
         player_state_t ps = player_state();
